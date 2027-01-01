@@ -255,3 +255,94 @@ export function portDependencies(opts = {}) {
   }
   return report;
 }
+
+/**
+ * One-shot, in-place dependency analysis and replacement.
+ *
+ * Analyzes the packages a project depends on (from its source imports or the
+ * whole top-level node_modules), then with `apply: true` replaces each
+ * problematic package's published JS inside the real node_modules store:
+ * the original package is backed up to `<projectRoot>/.node-modules-backup/`,
+ * same-stem `.ts` files are written next to the kept `.d.ts` files, the
+ * shipped `.js` implementation files are removed, and package.json gets
+ * `.ts` exports plus `"scriptc": { "source": true }`. Run once; every later
+ * `scriptc` build compiles the packages directly from TypeScript.
+ *
+ * Returns `{ analyzed, replaced, skipped, backupDir }`.
+ */
+export function analyzeAndReplaceDeps(opts = {}) {
+  const projectRoot = path.resolve(opts.projectRoot || ".");
+  const realRoot = path.resolve(opts.realRoot || path.join(projectRoot, "node_modules"));
+  const cacheDir = path.resolve(opts.cacheDir || path.join(projectRoot, ".upstream-cache"));
+  let seeds = opts.only && opts.only.length ? opts.only : null;
+  if (!seeds && opts.all) {
+    const top = path.join(realRoot);
+    seeds = [];
+    for (const ent of fs.readdirSync(top, { withFileTypes: true })) {
+      if (ent.name === ".pnpm" || ent.name === ".bin") continue;
+      if (ent.name.startsWith("@") && ent.isDirectory()) {
+        for (const sub of fs.readdirSync(path.join(top, ent.name), { withFileTypes: true })) {
+          if (sub.isDirectory()) seeds.push(`${ent.name}/${sub.name}`);
+        }
+      } else if (ent.isDirectory() || ent.isSymbolicLink()) seeds.push(ent.name);
+    }
+  }
+  if (!seeds) {
+    const srcDir = path.resolve(opts.srcDir || path.join(projectRoot, "src"));
+    seeds = [...referencedPackages(srcDir)].sort();
+  }
+  const analyzed = collectDependencyPackages(realRoot, seeds, opts);
+  const replaced = [];
+  const skipped = [];
+  let backupDir = "";
+
+  for (const info of analyzed) {
+    if (!info.needsPort) { skipped.push({ pkg: info.name, reason: info.reason }); continue; }
+    const built = buildPortedPackage(info, cacheDir, { outRoot: path.join(projectRoot, ".analyze-deps-tmp") });
+    if (!built) { skipped.push({ pkg: info.name, reason: "no isomorphic TS emitted" }); continue; }
+
+    if (opts.apply !== true) {
+      fs.rmSync(built.dir, { recursive: true, force: true });
+      replaced.push({ pkg: info.name, version: info.version, buildKind: built.buildKind,
+        strategy: info.strategy, entry: built.entry, dryRun: true });
+      continue;
+    }
+
+    // Real store directory (pnpm symlinks resolve into .pnpm/...).
+    const storeDir = fs.realpathSync(info.dir);
+    if (!backupDir) {
+      backupDir = path.join(projectRoot, ".node-modules-backup", new Date().toISOString().replace(/[:.]/g, "-"));
+      fs.mkdirSync(backupDir, { recursive: true });
+    }
+    const backup = path.join(backupDir, ...info.name.split("/"));
+    fs.rmSync(backup, { recursive: true, force: true });
+    fs.cpSync(storeDir, backup, { recursive: true });
+
+    // Remove shipped JS implementations, then copy the isomorphic TS tree in
+    // (d.ts files included, so siblings pair exactly as published).
+    for (const f of walk(storeDir)) {
+      if (/\.[cm]?js$/.test(f)) fs.rmSync(f, { force: true });
+    }
+    fs.cpSync(built.dir, storeDir, { recursive: true });
+    fs.rmSync(built.dir, { recursive: true, force: true });
+    replaced.push({
+      pkg: info.name, version: info.version, buildKind: built.buildKind,
+      strategy: info.strategy, entry: built.entry, emitted: built.emitted,
+      declared: built.declared, commit: built.commit,
+      storeDir: path.relative(projectRoot, storeDir),
+      backup: path.relative(projectRoot, backup),
+    });
+  }
+  fs.rmSync(path.join(projectRoot, ".analyze-deps-tmp"), { recursive: true, force: true });
+
+  const report = {
+    analyzed: analyzed.map(({ dir, ...rest }) => rest),
+    replaced,
+    skipped,
+    backupDir: backupDir ? path.relative(projectRoot, backupDir) : "",
+  };
+  if (opts.writeReport !== false) {
+    fs.writeFileSync(path.join(projectRoot, "deps-report.json"), JSON.stringify(report, null, 2) + "\n");
+  }
+  return report;
+}

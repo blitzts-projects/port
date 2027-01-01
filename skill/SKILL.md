@@ -134,17 +134,17 @@ blitzts-port scan --native <native-dir> --out /tmp/scan --chunk 65
 blitzts-port upstream annotate <node-modules-dir>
 blitzts-port upstream materialize <native-dir> [real-node-modules]
 
-# 7. 依赖包自动分析与同构重建（独立命令，也可由 --build 自动执行）
-blitzts-port deps <native-dir> [real-node-modules] --analyze   # 只看体检报告
-blitzts-port deps <native-dir> [real-node-modules]              # 分析+重建+写 scriptc.source
-blitzts-port deps <native-dir> [real-node-modules] --deep --only <pkg,pkg> --no-upstream
+# 7. 依赖包一次性分析与就地替换（独立命令，不进 build）
+blitzts-port analyze-deps <project-root>            # 体检报告（dry-run，写 deps-report.json）
+blitzts-port analyze-deps <project-root> --apply    # 备份原包并就地替换 node_modules 里的 JS
+blitzts-port analyze-deps <project-root> --all --deep --no-upstream
 ```
 
-`deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）与包体量，
-按上表穷举的打包方式同构输出 TS，生成 `<native-dir>/deps-report.json` 与
-`upstream-manifest.json`。`vite-native-codemod/cli.mjs --build` 默认调用该流水线
-（`--no-upstream-sources` 关闭；`--port-deps-deep` / `--port-deps-only` / `--port-deps-max`
-控制范围），最终 build 命令自动完成依赖包移植，无需手工给每个包加标记。
+`analyze-deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）
+与包体量，按上表穷举的打包方式同构输出 TS。`--apply` 时原包先备份到
+`<project-root>/.node-modules-backup/<时间戳>/`，包内 `.js` 移除、同 stem `.ts`
+写入、`package.json` 加 `"scriptc": { "source": true }` 并把 `exports` 指向 `.ts`。
+**只需执行一次**，之后每次 build/ScriptC 都直接从 TS 编译依赖包，无需手工加标记。
 
 新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（17+ 补丁全量断言）。
 

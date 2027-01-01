@@ -11,7 +11,7 @@ import {
   BUILD_RECIPES, detectBuildLayout, emitIsomorphicTs, normalizeRelativeImports,
   sourcePackageManifest,
 } from "../src/build-layout.mjs";
-import { analyzePackage, portDependencies } from "../src/dependency-port.mjs";
+import { analyzePackage, portDependencies, analyzeAndReplaceDeps } from "../src/dependency-port.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blitzts-port-deps-"));
 const write = (p, text) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
@@ -119,6 +119,31 @@ try {
   const m2 = sourcePackageManifest(JSON.parse(fs.readFileSync(path.join(npmTsc, "package.json"), "utf8")), emitted);
   assert.equal(m2.exports["."], "./dist/index.ts");
   assert.equal(m2.scriptc.source, true);
+
+  // --- one-shot in-place analyze + replace ---
+  const proj = path.join(tmp, "proj");
+  write(path.join(proj, "src", "main.ts"), 'import { key } from "leaf-jsdoc";\nconsole.log(key);\n');
+  const realRoot2 = path.join(proj, "node_modules");
+  fs.mkdirSync(realRoot2, { recursive: true });
+  fs.cpSync(path.join(realRoot, "leaf-jsdoc"), path.join(realRoot2, "leaf-jsdoc"), { recursive: true });
+  fs.cpSync(nativeTs, path.join(realRoot2, "@blitzts", "dom"), { recursive: true });
+
+  const dry = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: false });
+  assert.equal(dry.replaced.length, 1);
+  assert.equal(dry.replaced[0].dryRun, true);
+  assert.equal(fs.existsSync(path.join(realRoot2, "leaf-jsdoc", "dist", "index.js")), true, "dry-run must not touch node_modules");
+
+  const applied = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: true });
+  assert.equal(applied.replaced.length, 1);
+  assert.ok(applied.backupDir);
+  const replacedDir = path.join(realRoot2, "leaf-jsdoc");
+  assert.equal(fs.existsSync(path.join(replacedDir, "dist", "index.ts")), true);
+  assert.equal(fs.existsSync(path.join(replacedDir, "dist", "index.js")), false, "shipped JS must be replaced");
+  const replacedManifest = JSON.parse(fs.readFileSync(path.join(replacedDir, "package.json"), "utf8"));
+  assert.equal(replacedManifest.scriptc.source, true);
+  assert.equal(replacedManifest.exports["."].import, "./dist/index.ts");
+  const backupDir = path.join(proj, applied.backupDir);
+  assert.equal(fs.existsSync(path.join(backupDir, "leaf-jsdoc", "dist", "index.js")), true, "original JS must be backed up");
   console.log("dependency-port pipeline tests passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

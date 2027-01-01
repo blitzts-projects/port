@@ -10,7 +10,7 @@
  *   materialize Build a real-JS node_modules view with patches applied
  *   scan        Chunked, resumable `scriptc coverage` diagnostics scan
  *   upstream    Annotate package.json `source` / vendor upstream TS sources
- *   deps        Analyze dependency packages and rebuild them as ScriptC TS source packages
+ *   analyze-deps  One-shot dependency analysis; --apply replaces local node_modules JS with TS source packages
  *
  * Examples:
  *   blitzts-port staticize --in src/foo.tsx --aliases src=@abs/src
@@ -28,7 +28,7 @@ const src = path.join(here, "..", "src");
 
 const [cmd, ...rest] = process.argv.slice(2);
 const usage = () => {
-  console.error("usage: blitzts-port <staticize|stub|patch|materialize|scan|upstream|deps> [args]");
+  console.error("usage: blitzts-port <staticize|stub|patch|materialize|scan|upstream|analyze-deps> [args]");
   process.exit(2);
 };
 
@@ -39,7 +39,7 @@ const scripts = {
   materialize: path.join(src, "materialize-npm.mjs"),
   scan: path.join(src, "scan.mjs"),
   upstream: path.join(here, "upstream.mjs"),
-  deps: path.join(here, "deps.mjs"),
+  "analyze-deps": path.join(here, "analyze-deps.mjs"),
 };
 
 if (!cmd || !scripts[cmd]) usage();
