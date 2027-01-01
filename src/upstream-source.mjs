@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { emitIsomorphicTs } from "./build-layout.mjs";
+import { emitIsomorphicTs, sourcePackageManifest } from "./build-layout.mjs";
 
 const TS_RE = /\.(?:ts|tsx|mts|cts)$/;
 const DTS_RE = /\.d\.[cm]?ts$/;
@@ -121,7 +121,8 @@ export function normalizeRelativeImports(code) {
 function walkTs(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (ent.name === "node_modules" || ent.name === ".git") continue;
+    if (ent.name === "node_modules" || ent.name === ".git"
+      || ent.name === ".upstream-cache" || ent.name === ".source-packages") continue;
     const p = path.join(dir, ent.name);
     if (ent.isDirectory()) walkTs(p, out);
     else if (TS_RE.test(ent.name) && !DTS_RE.test(ent.name)) out.push(p);
@@ -169,20 +170,21 @@ export function resolveRealPackage(realRoot, pkg) {
 export function buildSourcePackage(info, fetched, npmPkgDir, dstDir) {
   const result = emitIsomorphicTs(fetched.dir, npmPkgDir, dstDir);
   if (!result.emitted.length) return null;
-  const exportsMap = { ".": result.entry };
-  for (const rel of result.emitted) {
-    const stem = rel.replace(/\.tsx?$/, "");
-    if (stem !== "index" && !stem.endsWith(".d")) exportsMap[`./${stem}`] = `./${path.posix.join(result.layout.typeDir || result.layout.outDir, rel)}`;
+  const npmPkg = readJson(path.join(npmPkgDir, "package.json")) || {};
+  const manifest = sourcePackageManifest({ ...npmPkg, name: info.name, version: info.version }, result);
+  // If the published package had no exports map, expose every emitted module.
+  if (!npmPkg.exports) {
+    const map = { ".": result.entry };
+    for (const rel of result.emitted) {
+      const stem = rel.replace(/\.tsx?$/, "");
+      if (stem !== "index" && !stem.endsWith(".d")) {
+        map[`./${stem}`] = `./${rel}`;
+      }
+    }
+    manifest.exports = map;
   }
-  const manifest = {
-    name: info.name,
-    version: info.version,
-    type: "module",
-    exports: exportsMap,
-    scriptc: { source: true },
-  };
   fs.writeFileSync(path.join(dstDir, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-  return { exports: exportsMap, layout: result.layout.kind, entry: result.entry, commit: fetched.commit };
+  return { exports: manifest.exports, layout: result.layout.kind, entry: result.entry, commit: fetched.commit };
 }
 
 /**

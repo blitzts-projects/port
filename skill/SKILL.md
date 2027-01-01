@@ -59,10 +59,14 @@ ScriptC 源码 `packages/compiler/src/project-config.ts` 与
 |---|---|---|
 | `tsc` | `tsconfig.json` `outDir`/`rootDir` 或 scripts 含 `tsc` | `rootDir/**/*.ts` → `outDir/**/*.ts` |
 | `cm-buildhelper` | `cm-buildhelper src/index.ts` | `src/*.ts` → `dist/*.ts`（`dist/index.ts` 配 `dist/index.d.ts`） |
-| `rollup` / `esbuild` / `tsup` | scripts 或配置文件 | 同上，按原 `types` 所在目录 |
-| JS+JSDoc 单文件 | 无 `src/*.ts`，有 `index.js`+`index.d.ts` | 生成同名 `index.ts`（JSDoc 提升） |
+| `rollup` / `esbuild` / `tsup` | scripts 或配置文件 | 按原 `dist/` 目录锚定，同 stem 输出 `.ts` |
+| `single-entry` | 无构建脚本，直接发布 `src/index.ts` | 原路径镜像 `.ts` |
+| `js-jsdoc` | 无 `src/*.ts`，有 `index.js`+`index.d.ts` | 按发布物完整目录生成同名 `.ts`（JSDoc 提升） |
+| `flow-js` | `@flow` pragma / `flow-bin` | 同构 `.ts` + Flow→TS 清洗 |
 
-版本必须取 npm 安装版本对应的精确 tag（如 `6.7.6`），绝不拉 HEAD。
+输出以整个包根目录为基准镜像（`src/`、`dist/` 全部保留），只把 `.js` 换成同名 `.ts`，
+原 `.d.ts` 原样保留；`package.json` 的 `exports`/`main`/`module` 中 `.js` 全部改 `.ts`，
+并写 `"scriptc": { "source": true }`。版本必须取 npm 安装版本对应的精确 tag（如 `6.7.6`），绝不拉 HEAD。
 
 ## 二、移植流程（五步，每包相同）
 
@@ -129,7 +133,18 @@ blitzts-port scan --native <native-dir> --out /tmp/scan --chunk 65
 # 6. 上游源码替换：给包副本打 scriptc.source 标记，检出精确 tag，同构输出 TS
 blitzts-port upstream annotate <node-modules-dir>
 blitzts-port upstream materialize <native-dir> [real-node-modules]
+
+# 7. 依赖包自动分析与同构重建（独立命令，也可由 --build 自动执行）
+blitzts-port deps <native-dir> [real-node-modules] --analyze   # 只看体检报告
+blitzts-port deps <native-dir> [real-node-modules]              # 分析+重建+写 scriptc.source
+blitzts-port deps <native-dir> [real-node-modules] --deep --only <pkg,pkg> --no-upstream
 ```
+
+`deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）与包体量，
+按上表穷举的打包方式同构输出 TS，生成 `<native-dir>/deps-report.json` 与
+`upstream-manifest.json`。`vite-native-codemod/cli.mjs --build` 默认调用该流水线
+（`--no-upstream-sources` 关闭；`--port-deps-deep` / `--port-deps-only` / `--port-deps-max`
+控制范围），最终 build 命令自动完成依赖包移植，无需手工给每个包加标记。
 
 新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（17+ 补丁全量断言）。
 
