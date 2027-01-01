@@ -87,7 +87,7 @@ const report = analyzeAndReplaceDeps({
   staticize: args.staticize,
   upstream: args.upstream,
   scope: args.scope,
-  scopeRoots: args.scopeRoots,
+  scopeRoots: args.scopeRoots.length ? args.scopeRoots : undefined,
   sourceOverrides: args.sourceOverrides,
   minJsLines: args.minJsLines,
   reportFile: args.report,

@@ -88,20 +88,26 @@ export function analyzePackage(pkgDir, opts = {}) {
   else form = "declarations-only";
 
   const minJsLines = opts.minJsLines ?? 0;
+  // Step 1: prefer an already-ported strict TS package inside our own scope.
+  // Any JS package with a scope match is ported from our scope sources before
+  // ever consulting the upstream repository.
+  const scopeOpts = {
+    ...opts,
+    projectRoot: opts.projectRoot || opts.nativeDir || process.cwd(),
+  };
+  const scope = opts.scope !== false ? findScopePackage(pkg.name, scopeOpts) : null;
   // ScriptC natively compiles published `.js` paired with `.d.ts` declarations
   // (it uses the declarations for type-checking and compiles the JS itself).
-  // Rewriting such a package to `.ts` only introduces spurious SC0001 implicit-any
-  // errors. Only port JS without declarations, Flow JS, or when explicitly forced.
+  // Without a scope match, only port JS without declarations, Flow JS, or when
+  // explicitly forced; a scope hit always wins for JS packages.
   const needsPort = jsFiles.length > 0 && jsLines > minJsLines
-    && (opts.portAll === true || form === "js-only" || form === "flow-js");
+    && (opts.portAll === true || Boolean(scope) || form === "js-only" || form === "flow-js");
   const repo = normalizeRepoUrl(pkg.repository?.url || pkg.repository);
   const sourceOverride = opts.sourceOverrides?.[pkg.name];
   const parsedOverride = sourceOverride ? parseSourceField(sourceOverride, pkg.version || "") : null;
   const upstream = sourceOptIn || parsedOverride
     || (repo ? { name: pkg.name, version: pkg.version || "", repo, ref: pkg.version || "" } : null);
 
-  // Step 1: prefer an already-ported strict TS package inside our own scope.
-  const scope = needsPort && opts.scope !== false ? findScopePackage(pkg.name, opts) : null;
   let strategy = "none";
   if (needsPort) {
     if (scope) strategy = "scope";
@@ -171,8 +177,13 @@ export function buildPortedPackage(info, cacheDir, opts = {}) {
 
   // Step 1: our own @blitzts scope package wins; never fetch upstream when hit.
   if (info.strategy === "scope") {
-    const scopeDir = info.scope?.dir || (opts.scope !== false ? findScopePackage(info.name, opts)?.dir : null);
-    const scoped = scopeDir ? emitScopeSource(scopeDir, info.dir, dst) : null;
+    const scopeDir = info.scope?.dir || (opts.scope !== false
+      ? findScopePackage(info.name, {
+        ...opts,
+        projectRoot: opts.projectRoot || opts.nativeDir || process.cwd(),
+      })?.dir
+      : null);
+    const scoped = scopeDir ? emitScopeSource(scopeDir, info.dir, dst, info.scope?.name) : null;
     if (!scoped) return null;
     return {
       pkg: info.name,
@@ -183,7 +194,7 @@ export function buildPortedPackage(info, cacheDir, opts = {}) {
       emitted: scoped.emitted.length,
       declared: scoped.declared.length,
       commit: "",
-      scopeName: scoped.scopeName,
+      scopeName: info.scope?.name || scoped.scopeName,
       scopeVersion: scoped.scopeVersion,
       needsFlowStrip: false,
       dir: dst,
@@ -245,6 +256,7 @@ export function buildPortedPackage(info, cacheDir, opts = {}) {
  */
 export function portDependencies(opts = {}) {
   const nativeDir = path.resolve(opts.nativeDir);
+  opts = { ...opts, projectRoot: opts.projectRoot || nativeDir };
   const realRoot = path.resolve(opts.realRoot || "node_modules");
   const cacheDir = path.resolve(opts.cacheDir || path.join(nativeDir, ".upstream-cache"));
   const srcDir = opts.srcDir ? path.resolve(opts.srcDir) : path.join(nativeDir, "src");
@@ -340,6 +352,7 @@ function planStaticize(storeDir) {
 
 export function analyzeAndReplaceDeps(opts = {}) {
   const projectRoot = path.resolve(opts.projectRoot || ".");
+  opts = { ...opts, projectRoot };
   const realRoot = path.resolve(opts.realRoot || path.join(projectRoot, "node_modules"));
   const cacheDir = path.resolve(opts.cacheDir || path.join(projectRoot, ".upstream-cache"));
   let seeds = opts.only && opts.only.length ? opts.only : null;

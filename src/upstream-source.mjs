@@ -18,9 +18,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { emitIsomorphicTs, sourcePackageManifest } from "./build-layout.mjs";
+import { emitScopeSource, findScopePackage } from "./scope-packages.mjs";
 
 const TS_RE = /\.(?:ts|tsx|mts|cts)$/;
 const DTS_RE = /\.d\.[cm]?ts$/;
+
+function readJson(file) {
+  if (!fs.existsSync(file)) return null;
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
+}
 
 /** Parse a git URL (optionally `#ref`) into { repo, ref }. */
 export function parseSourceField(source, version = "") {
@@ -188,15 +194,19 @@ export function buildSourcePackage(info, fetched, npmPkgDir, dstDir) {
 }
 
 /**
- * Materialize a node_modules view for <nativeDir> where opted-in packages
- * compile from their upstream TypeScript source (ScriptC source packages).
- * Untouched packages are symlinked to the real node_modules.
+ * Materialize a node_modules view for <nativeDir> where packages resolve to
+ * TypeScript source. Scope-first: for every referenced package, try an
+ * already-ported `@blitzts/<group>/<sub>` source module before fetching its
+ * upstream git repository; opted-in packages without a scope match still
+ * compile from their pinned upstream TypeScript source. Untouched packages are
+ * symlinked.
  *
  * Returns { replaced, skipped, linked }.
  */
 export function materializeUpstreamSources(nativeDir, realRoot, cacheDir, opts = {}) {
   const srcDir = path.join(nativeDir, "src");
   const cache = cacheDir || path.join(nativeDir, ".upstream-cache");
+  const scopeOpts = { ...opts, projectRoot: opts.projectRoot || nativeDir };
   const sourceDirs = new Map();
   const replaced = [];
   const skipped = [];
@@ -209,6 +219,26 @@ export function materializeUpstreamSources(nativeDir, realRoot, cacheDir, opts =
     if (!realDir) { skipped.push({ pkg, reason: "not installed" }); continue; }
     realDirs.set(pkg, realDir);
     const viewDir = path.join(nativeDir, "node_modules", ...pkg.split("/"));
+    const dst = path.join(nativeDir, ".source-packages", ...pkg.split("/"));
+
+    // Step 1: our own @blitzts scope wins before any upstream source access.
+    if (opts.scope !== false) {
+      const scope = findScopePackage(pkg, scopeOpts);
+      if (scope) {
+        const built = emitScopeSource(scope.dir, realDir, dst, scope.name);
+        if (built) {
+          const npmPkg = readJson(path.join(realDir, "package.json")) || {};
+          sourceDirs.set(pkg, dst);
+          replaced.push({
+            pkg, version: npmPkg.version || scope.version || "", strategy: "scope",
+            scopeName: scope.name, scopeVersion: scope.version || "",
+            entry: built.entry, source: path.relative(nativeDir, dst),
+          });
+          continue;
+        }
+      }
+    }
+
     let info = readSourceField(realDir) || readSourceField(viewDir);
     if (!info && opts.extraSources && opts.extraSources[pkg]) {
       const pkgJson = path.join(realDir, "package.json");
@@ -218,11 +248,10 @@ export function materializeUpstreamSources(nativeDir, realRoot, cacheDir, opts =
     if (!info) continue; // ordinary npm package: linked unchanged
     const fetched = fetchUpstreamSource(info.repo, info.ref, cache);
     if (!fetched) { skipped.push({ pkg, reason: `tag ${info.ref} not found` }); continue; }
-    const dst = path.join(nativeDir, ".source-packages", ...pkg.split("/"));
     const built = buildSourcePackage(info, fetched, realDir, dst);
     if (!built) { skipped.push({ pkg, reason: "no upstream src/index.ts" }); continue; }
     sourceDirs.set(pkg, dst);
-    replaced.push({ pkg, version: info.version, ref: info.ref, repo: info.repo,
+    replaced.push({ pkg, version: info.version, strategy: "upstream", ref: info.ref, repo: info.repo,
       commit: built.commit, source: path.relative(nativeDir, dst) });
   }
 

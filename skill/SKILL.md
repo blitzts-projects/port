@@ -18,16 +18,24 @@ description: >
 **第零步（最高优先级）：先查 `@blitzts/*` scope 下有没有已经移植好的 TS 包**。
 命中就直接用 scope 包的 TS 源码，绝不重复拉上游或再手工移植：
 
-| 上游包 | 我们的 scope 包 |
+命名规则（后续所有移植统一采用「私有包 + 子目录」形式）：
+`@blitzts/<私有包名>/<子目录>`，私有包下的每个子目录对应一个上游包，
+通过 `exports` 子路径暴露。例如 CodeMirror / Lezer / Vim 全放在
+`@blitzts/codemirror` 这一个私有包里：
+
+| 上游包 | 我们的 scope 模块 |
 |---|---|
 | `react` / `react-dom` | `@blitzts/react` / `@blitzts/react-dom` |
-| `@codemirror/state` | `@blitzts/cm-state` |
-| `@lezer/common` | `@blitzts/lezer-common` |
+| `@codemirror/state` | `@blitzts/codemirror/codemirror-state` |
+| `@lezer/common` | `@blitzts/codemirror/lezer-common` |
+| `@replit/codemirror-vim` | `@blitzts/codemirror/codemirror-vim` |
 | DOM 全局与类型垫片 | `@blitzts/dom`（`globals.ts` / `dom.ts`） |
 
-`analyze-deps` 内置 scope-first 解析：查找顺序为
-`--scope <dir>` → `BLITZTS_SCOPE_DIR` → `<root>/node_modules/@blitzts/*` →
-同级 `blitz-scriptc/dist/npm`、`blitzts-react/dist/npm`；
+`analyze-deps` 与 `upstream materialize` 均内置 scope-first 解析：
+对引用的包先查 `@blitzts/<私有包>/<子目录>` 源码，未命中才尝试上游 git 源码；
+查找顺序为 `--scope <dir>` → `BLITZTS_SCOPE_DIR` → `<root>/node_modules/@blitzts/*` →
+同级 `blitzts-codemirror/dist`、`blitzts-codemirror/packages`、
+`blitz-scriptc/dist/npm`、`blitzts-react/dist/npm`；
 命中时 `strategy=scope` / `buildKind=scope-ts`，跳过上游 git 克隆。
 移植产物落到 `@blitzts/*` scope 后，后续 `analyze-deps` 自动复用，形成闭环。
 
@@ -223,8 +231,8 @@ blitzts-port sync-patches <project-root> --reset @codemirror/merge   # 丢弃该
 
 ## 七、包布局约定
 
-- 移植产物放独立仓库（如 `blitzts-projects/port` 的 `packages/`），
-  包名 `@blitzts/cm-*` / `@blitzts/lezer-*`，入口导出面与上游 `.d.ts` 一致，
-  便于应用侧用 Vite alias 无痛切换。
+- 移植产物放独立仓库，按「私有包 + 子目录」形式发布：
+  `@blitzts/<私有包名>/<子目录>`（如 `@blitzts/codemirror/codemirror-state`），
+  入口导出面与上游 `.d.ts` 一致，便于应用侧直接按子路径切换。
 - 每包自带 `verify.sh`：分片 coverage（0 error）+ 行为测试。
 - 已知等价改写对照表 = `src/patch-npm.mjs` PATCHES 表（移植时作为翻译参考）。
