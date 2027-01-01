@@ -124,3 +124,33 @@ ESM `.js`/`.mjs` 执行，跳过 `.cjs`）：
 （`js-only`/`flow-js`），包括 `react`/`react-dom`（命中 `@blitzts` scope）、
 `aria-query`、`@babel/runtime`、`scheduler`、`d3`、`cytoscape-fcose` 等；
 CodeMirror 链 47 个包均为 `dts-js` 或已 `source-ts`。
+
+## 7. 等价补丁同步进 pnpm patch（2027-01-01）
+
+`sync-patches` 把 `src/patch-npm.mjs` 的 `PATCHES` 表同步为项目本地
+`patches/*.patch`（`pnpm-workspace.yaml:patchedDependencies`）：从精确版本
+npm tarball 出发，先应用已有功能补丁，再按序应用 `PATCHES`（每条唯一匹配断言），
+重新生成完整 unified diff。这样 `pnpm install` 后 SC 等价补丁自动生效，
+不会被重装冲掉，也不会与原有的 9 个功能补丁冲突。
+
+- `PATCHES`：16 → **42 条**；OpenIDEA 的 pnpm patch：9 → **18 个**。
+- 同类隔离副本全图 coverage（53 入口，`percentStatic 99`）：**81 → 58 条**。
+  新增补丁覆盖 `@codemirror/merge`（嵌套解构、类身份）、`@codemirror/search`
+  （构造函数早返回 + `RegExp|undefined.exec`）、`@codemirror/legacy-modes`
+  （`(RegExp|string)[]` 数组）、`NodeProp/NodeWeakMap/ContextTracker<any>`
+  （`.d.ts` 默认泛型 + JSDoc `unknown` 标注）。
+- 过程中修掉两个真实工具 bug：`String.replace` 的 `$&` 替换模式展开
+  （改为函数形式替换）、`sync-patches` 对链式补丁/删除型补丁的幂等判定，
+  以及传递依赖（仅存在于 `.pnpm`）的版本解析。
+- 仅作用于原始 npm tarball 中存在的 `.js`/`.d.ts`；
+  `@lezer/common/dist/tree.ts` 等同构 TS 输出补丁仍由 `analyze-deps --apply` 应用。
+
+剩余 58 条按包分布：
+
+| 包 | 数量 | 根因 |
+|---|---|---|
+| `@lezer/common` | 35（`tree.ts` 32 + `mix.ts` 3） | `BaseNode` 抽象泛型方法与 getter/方法覆盖签名，需结构层改写 |
+| `@codemirror/commands` | 12 | 全局 `Intl.*` 作为函数值（启动时类型世界噪声，`scope=deferred`） |
+| `@lezer/lr` | 8（`parse.ts` 4 + `stack.ts` 4） | `prop.deserialize`/`tracker.*` 方法调用、union conversion、覆盖签名 |
+| `@codemirror/language` | 1 | `navigator.scheduling` 无 lowering |
+| `@lezer/python` / `@lezer/sass` | 各 1 | `ContextTracker<any>`（待进一步定位） |

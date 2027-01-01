@@ -22,6 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { PATCHES } from "./patch-npm.mjs";
+import { resolveRealPackage } from "./upstream-source.mjs";
 
 const SKIP_NAMES = new Set(["node_modules", ".git"]);
 
@@ -51,6 +52,12 @@ export function parsePatchedDependencies(yamlText) {
     if (m) map.set(m[1], m[2]);
   }
   return map;
+}
+
+/** Remove one `patchedDependencies` entry, preserving YAML formatting. */
+export function removePatchedDependency(yamlText, spec) {
+  const escaped = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return yamlText.replace(new RegExp(`^\\s*"${escaped}":\\s*\\S+\\r?\\n`, "m"), "");
 }
 
 /** Add or update one `patchedDependencies` entry, preserving YAML formatting. */
@@ -88,6 +95,10 @@ export function applyPatchFile(pkgDir, patchFile, reverse = false) {
 function isFullyApplied(src, entries) {
   let s = src;
   for (const p of [...entries].reverse()) {
+    if (p.replace === "") {
+      if (s.includes(p.find)) return false;
+      continue;
+    }
     if (s.split(p.replace).length - 1 !== 1) return false;
     s = s.replace(p.replace, () => p.find);
   }
@@ -193,8 +204,9 @@ export function syncPnpmPatches(opts = {}) {
       // Exact version from patchedDependencies, else installed package.json.
       let spec = [...patchedDeps.keys()].find((k) => k === pkg || k.startsWith(`${pkg}@`));
       let version = spec && spec.includes("@") ? spec.slice(pkg.length + 1) : "";
-      const installed = path.join(nm, ...pkg.split("/"), "package.json");
-      if (!version && fs.existsSync(installed)) {
+      const installedDir = resolveRealPackage(nm, pkg);
+      const installed = installedDir ? path.join(installedDir, "package.json") : "";
+      if (!version && installed && fs.existsSync(installed)) {
         version = JSON.parse(fs.readFileSync(installed, "utf8")).version || "";
       }
       if (!version) {
@@ -202,6 +214,18 @@ export function syncPnpmPatches(opts = {}) {
         continue;
       }
       const key = `${pkg}@${version}`;
+      const reset = opts.reset && opts.reset.includes(pkg);
+      if (reset) {
+        for (const spec of [key, pkg]) {
+          if (patchedDeps.has(spec)) {
+            const rel = patchedDeps.get(spec);
+            if (rel) console.warn(`warning: --reset ${pkg} discards existing patch ${rel}`);
+            nextYaml = removePatchedDependency(nextYaml, spec);
+            if (!opts.check && rel) fs.rmSync(path.join(projectRoot, rel), { force: true });
+            patchedDeps.delete(spec);
+          }
+        }
+      }
       const existingRel = patchedDeps.get(key) || patchedDeps.get(pkg);
       const existingFile = existingRel ? path.join(projectRoot, existingRel) : null;
 

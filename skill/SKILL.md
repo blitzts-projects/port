@@ -168,6 +168,7 @@ blitzts-port analyze-deps <project-root> --port-all --apply               # 强�
 blitzts-port sync-patches <project-root>            # 从 npm 原始包重建 patches/*.patch
 blitzts-port sync-patches <project-root> --check    # 只校验漂移，不写文件
 blitzts-port sync-patches <project-root> --only @codemirror/view
+blitzts-port sync-patches <project-root> --reset @codemirror/merge   # 丢弃该包旧 patch 后重建（谨慎）
 ```
 
 `analyze-deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）
