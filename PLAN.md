@@ -2,7 +2,17 @@
 
 目标：把 OpenIDEA 依赖的全部 CodeMirror 系包移植成 `@blitzts/cm-*` /
 `@blitzts/lezer-*` 严格 TS 包，ScriptC 直接编译，不再依赖上游 JS。
-方法论与工具见 `skill/SKILL.md`（五步流程 + SC 翻译规则）。
+方法论与工具见 `skill/SKILL.md`（源码形态判定 + 五步流程 + SC 翻译规则）。
+
+**源码形态实测（决定移植起点）**：
+- `@codemirror/*` 核心包与 `@lezer/*` 全系：**上游源码就是原生 TS**
+  （`src/*.ts`，`cm-buildhelper src/index.ts` 或 `tsconfig.json` 构建），
+  上游 git `https://code.haverbeke.berlin/codemirror/<pkg>.git` 可达。
+  → 直接取 `src/*.ts`，**不需要 JSDoc→TS 或 Flow→TS 类型提升**，只做
+  依赖重定向 + SC 约束收敛 + 静态化。
+- 4 个叶子小包（`style-mod`、`crelt`、`w3c-keyname`、`@marijn/find-cluster-break`）：
+  **JS + JSDoc / 独立 `.d.ts`** → 需做 JSDoc→TS 提升（量很小，共 ~350 行）。
+- npm 包里的 `dist/index.js` 只是编译产物，不从它反推。
 
 ## 1. 移植对象与规模（实测行数 = JS 实现行 + 类型声明行）
 
@@ -30,13 +40,13 @@
 
 ## 2. 批次与里程碑（每批 = 移植五步 + verify.sh 0 error + push）
 
-- **M1（L0 叶子 + L1 lezer 三件套）**：~5.9k 行。find-cluster-break/style-mod 已有
-  17 处等价改写经验（PATCHES 表）可直接翻译成 TS 写法。验收：4+3 包 coverage 0 error。
-- **M2（@codemirror/state）**：5.7k 行，状态机核心。已知的 2 处 SC1090/SC2020
-  写法按规则直接落 TS。依赖 M1 的 find-cluster-break。
-- **M3（@codemirror/view）**：14.7k 行，最大单包。强制拆分：
-  `view/{rect,docview,inputview,contentview,overlay,theme,widgets,...}` 每文件 <2000 行。
-  已知 12 处补丁全部按翻译规则落 TS。依赖 M2。
+- **M1（L0 叶子 + L1 lezer 三件套）**：~5.9k 行。叶子 4 包做 JSDoc→TS 提升；
+  `@lezer/common` 等直接取上游 `src/*.ts`。验收：4+3 包 coverage 0 error。
+- **M2（@codemirror/state）**：5.7k 行，状态机核心。取上游 `src/*.ts`，
+  按 SC 规则收敛已知的 2 处（SC1090/SC2020 等价形态），依赖重定向到 `@blitzts/*`。
+- **M3（@codemirror/view）**：14.7k 行，最大单包。取上游 `src/*.ts`，
+  上游本已按模块拆分（`src/overlay.ts`、`src/inputview.ts` 等），逐个收敛 SC 写法，
+  单文件 >2000 行再拆。依赖 M2。
 - **M4（language + commands + search）**：5.6k 行。language 触发过编译器
   soundness panic——移植成 TS 后该路径重测，若仍触发则报上游 scriptc。
 - **M5（autocomplete / lint / merge / legacy-modes）**：5.1k 行。
@@ -50,7 +60,8 @@
 - 工具包：`@blitzts/port`（本仓库）— staticize / stub / patch / materialize / scan。
 - 产物仓库：`packages/cm-state` 等随本仓库演进（单仓库 monorepo，pnpm workspace）。
 - 每包 `verify.sh`：`blitzts-port scan` 分片 0 error + 行为用例 + `pnpm test`。
-- 上游 PATCHES 表（17 条）作为 M1-M3 的逐条翻译对照，翻译完成一条在表里标记"已落 TS"。
+- 上游基线：每包记录 `code.haverbeke.berlin/codemirror/<pkg>.git` 对应版本 commit。
+- 上游 PATCHES 表（17 条）作为 M1-M3 的 SC 约束对照，在 TS 源码中定位等价形态。
 
 ## 4. 风险与对策
 
