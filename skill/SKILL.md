@@ -184,8 +184,21 @@ blitzts-port sync-patches <project-root> --reset @codemirror/merge   # 丢弃该
 **只需执行一次**，之后每次 build/ScriptC 都直接从静态模块图编译依赖包。
 注意 pnpm 的 `node_modules` 与 store 是硬链接：`--apply` 是就地修改，备份必须在写入前完成。
 
-新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（16+ 补丁全量断言，
+新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（73 条补丁全量断言，
 且测试对已就地打补丁的安装包会先逆序还原再验证，防止版本漂移漏检）。
+
+**补丁写作规则（ScriptC 覆盖检查的实测边界）**：
+- 子类覆盖成员的返回类型必须"恰好等于基类声明"或"收窄到**单个**子类"；
+  `TreeNode | BufferNode` 这类多子类联合收窄会被 SC1090 拒绝。
+- abstract 成员会让覆盖检查失效（"values of abstract method declarations
+  are not supported yet"）；等价解法是把 abstract 改成带安全默认实现的具体
+  成员（子类必然覆盖，行为不变）。
+- 跨包覆盖的参数类型不能是内联对象字面量（如 `readonly {from, to}[]`），
+  也不能用 `any[]` 修复——实测会触发编译器内部断言崩溃（见下）。
+- **崩溃红线**：`a narrowed value does not have the type its narrowing proved`
+  （exit 134）会在"修复让更多代码进入编译"时出现，且对单文件内容极度敏感
+  （加一个 `: any` 标注都可能翻转）。判定依据只能来自**全图入口**的 coverage；
+  单包入口的崩溃/不崩都不可作为依据。
 
 **pnpm patch 与就地替换的关系**：项目若已有 `patchedDependencies`（如 OpenIDEA 的
 9 个功能补丁），不要直接就地改 `node_modules` 再 `pnpm install`——那会冲掉 SC 等价补丁

@@ -154,3 +154,37 @@ npm tarball 出发，先应用已有功能补丁，再按序应用 `PATCHES`（�
 | `@lezer/lr` | 8（`parse.ts` 4 + `stack.ts` 4） | `prop.deserialize`/`tracker.*` 方法调用、union conversion、覆盖签名 |
 | `@codemirror/language` | 1 | `navigator.scheduling` 无 lowering |
 | `@lezer/python` / `@lezer/sass` | 各 1 | `ContextTracker<any>`（待进一步定位） |
+
+### 第二轮：结构层改写与 lr 修复（58 → 17 条）
+
+- `PATCHES`：42 → **73 条**。`@lezer/common/dist/tree.ts` 的 `BaseNode`
+  结构改写全部落地：abstract 字段 → abstract getter → 具体默认实现
+  （子类必然覆盖，行为等价）；子类覆盖成员补显式返回类型标注
+  （ScriptC 只接受"恰好等于基类声明"或"收窄到单个子类"，`TreeNode | BufferNode`
+  联合收窄被拒）；`cursor()` 的 `this as any` 改为显式双段 cast。
+  结果：`@lezer/common` **35 → 0 条**、`percentStatic 100`。
+- `@lezer/lr` 8 → 2 条：`ContextTracker` 的 `.d.ts` 此前只声明了构造参数
+  spec，实例成员（`start/shift/reduce/reuse/hash/strict`）完全缺失导致
+  `tracker.*` 方法调用不可解析——按上游 TS 源码补齐 6 个实例成员声明；
+  `StackContext` 的 `ContextTracker<any> → <unknown>`；
+  `tryReuse` 的 `boolean|number|Tree` 联合改为显式 `Tree | null` 赋值；
+  `getName` 三元改 if 分支。
+- **重要实测发现（ScriptC 编译器缺陷）**：任何"让更多代码进入编译"的修复
+  （如 `LRParser.createParse` 覆盖签名修复、`NodeProp<any> → <unknown>`
+  局部标注、`yield` 参数放宽、python/sass 的 `ContextTracker` JSDoc 标注、
+  commands 的 `Intl.Segmenter` 直呼改写）都会触发 ScriptC 内部断言崩溃
+  `a narrowed value does not have the type its narrowing proved`
+  （exit 134，`coverage` 与 `build` 均复现）。这些修复已从 `PATCHES` 撤下，
+  作为 `scope=deferred` 的上游编译器问题记录。
+- 另两个 harness 教训：单包入口 `coverage` 的崩溃不可作为判据（全图入口
+  同配置不崩）；对含删除型补丁（`replace === ""`）的文件做逆序还原会在
+  文件头插入内容，验证视图必须从原始副本重建。
+
+最终稳态（隔离副本全图，53 入口，`percentStatic 99`）：**17 条**：
+
+| 包 | 数量 | 根因 |
+|---|---|---|
+| `@codemirror/commands` | 12 | `Intl.*` 命名空间函数值（ScriptC 运行时库限制；改写会触发崩溃） |
+| `@lezer/lr` | 2 | `prop.deserialize` 方法调用（`NodeProp<any>` 毒化）、`createParse` 覆盖签名 |
+| `@codemirror/language` | 1 | `navigator.scheduling` 无 lowering |
+| `@lezer/python` / `@lezer/sass` | 各 1 | `ContextTracker<any>` 值不可编译（标注修复会触发崩溃） |

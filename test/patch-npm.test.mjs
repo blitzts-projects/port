@@ -45,15 +45,31 @@ try {
       }
     }
   }
+  // Snapshot the restored (pre-patch) file texts before applying, so the
+  // replay below starts from the same state applyPatches saw.
+  const pristine = new Map();
+  for (const pkg of [...new Set(PATCHES.map((p) => p.pkg))]) {
+    for (const file of [...new Set(PATCHES.filter((p) => p.pkg === pkg).map((p) => p.file))]) {
+      pristine.set(`${pkg}/${file}`, fs.readFileSync(path.join(tmp, pkg, file), "utf8"));
+    }
+  }
   const applied = applyPatches(tmp);
   assert.equal(applied, PATCHES.length, "every patch must match exactly once");
-  // `$&` / `$1` in a replacement must be literal, not expanded by String.replace.
-  // Chained patches may consume an earlier patch's `replace` as their own `find`.
+  // Replay the patch sequence on per-file snapshots to verify, at each step,
+  // that `find` matched exactly once and `replace` was inserted literally
+  // (function form must not expand `$&` / `$1` replacement patterns).
+  const replay = pristine;
   for (const p of PATCHES) {
-    const text = fs.readFileSync(path.join(tmp, p.pkg, p.file), "utf8");
-    const chain = PATCHES.find((q) => q.pkg === p.pkg && q.file === p.file && q.find === p.replace);
-    assert.ok(text.includes(p.replace) || (chain && text.includes(chain.replace)),
-      `${p.pkg}/${p.file} [${p.why}] replacement not literal`);
+    const key = `${p.pkg}/${p.file}`;
+    const cur = replay.get(key);
+    assert.equal(cur.split(p.find).length - 1, 1, `${key} [${p.why}] find drifted during replay`);
+    const next = cur.replace(p.find, () => p.replace);
+    assert.ok(next.includes(p.replace), `${key} [${p.why}] replacement not literal`);
+    replay.set(key, next);
+  }
+  for (const [key, text] of replay) {
+    const final = fs.readFileSync(path.join(tmp, key), "utf8");
+    assert.equal(final, text, `${key} replay does not reproduce the patched file`);
   }
   assert.throws(() => applyPatches(tmp), /expected 1 match/, "patch drift detection must fire");
   console.log(`npm patch table verified: ${applied} patches`);
