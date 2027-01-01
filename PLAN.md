@@ -4,6 +4,11 @@
 `@blitzts/lezer-*` 严格 TS 包，ScriptC 直接编译，不再依赖上游 JS。
 方法论与工具见 `skill/SKILL.md`（源码形态判定 + 五步流程 + SC 翻译规则）。
 
+**源码查找顺序（scope-first）**：先查 `@blitzts/*` scope 下已有的移植包
+（`--scope` / `BLITZTS_SCOPE_DIR` / `node_modules/@blitzts` / 同级 `*/dist/npm`），
+命中则直接复用；未命中再查上游精确版本 tag，最后才用发布 JS 同构。
+`@blitzts/dom` 提供 DOM 全局与类型垫片，叶子包补类型时优先复用。
+
 **源码形态实测（决定移植起点）**：
 - `@codemirror/*` 核心包与 `@lezer/*` 全系：**上游源码就是原生 TS**
   （`src/*.ts`，`cm-buildhelper src/index.ts` 或 `tsconfig.json` 构建），

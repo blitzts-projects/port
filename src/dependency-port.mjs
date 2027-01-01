@@ -24,6 +24,7 @@ import {
   fetchUpstreamSource, normalizeRepoUrl, parseSourceField, readSourceField,
   referencedPackages, resolveRealPackage,
 } from "./upstream-source.mjs";
+import { emitScopeSource, findScopePackage } from "./scope-packages.mjs";
 
 const DTS_RE = /\.d\.[cm]?ts$/;
 const TS_RE = /\.(?:ts|tsx|mts|cts)$/;
@@ -93,9 +94,12 @@ export function analyzePackage(pkgDir, opts = {}) {
   const upstream = sourceOptIn || parsedOverride
     || (repo ? { name: pkg.name, version: pkg.version || "", repo, ref: pkg.version || "" } : null);
 
+  // Step 1: prefer an already-ported strict TS package inside our own scope.
+  const scope = needsPort && opts.scope !== false ? findScopePackage(pkg.name, opts) : null;
   let strategy = "none";
   if (needsPort) {
-    if (upstream && opts.upstream !== false) strategy = "upstream";
+    if (scope) strategy = "scope";
+    else if (upstream && opts.upstream !== false) strategy = "upstream";
     else if (form === "dts-js" || form === "js-only") strategy = "shipped-js";
     else strategy = "unavailable";
   }
@@ -116,13 +120,15 @@ export function analyzePackage(pkgDir, opts = {}) {
     deps: Object.keys(pkg.dependencies || {}),
     repo: upstream?.repo || "",
     ref: upstream?.ref || "",
+    scope: scope ? { name: scope.name, version: scope.version, dir: scope.dir } : null,
     needsPort,
     strategy,
     reason: !needsPort
       ? form === "source-ts" ? "already TypeScript" : "no JS implementation"
-      : strategy === "upstream" ? `published JS (${jsLines} lines), upstream TS available`
-        : strategy === "shipped-js" ? `published JS (${jsLines} lines), isomorphic JS->TS`
-          : `published JS (${jsLines} lines), no upstream repository`,
+      : strategy === "scope" ? `published JS (${jsLines} lines), @blitzts scope source available`
+        : strategy === "upstream" ? `published JS (${jsLines} lines), upstream TS available`
+          : strategy === "shipped-js" ? `published JS (${jsLines} lines), isomorphic JS->TS`
+            : `published JS (${jsLines} lines), no upstream repository`,
   };
 }
 
@@ -153,6 +159,29 @@ export function collectDependencyPackages(realRoot, seedNames, opts = {}) {
 /** Materialize one ported package: isomorphic TS + `scriptc.source=true` manifest. */
 export function buildPortedPackage(info, cacheDir, opts = {}) {
   const npmPkg = readJson(path.join(info.dir, "package.json")) || {};
+  const dst = path.join(opts.outRoot || path.join(opts.nativeDir || process.cwd(), ".source-packages"), ...info.name.split("/"));
+
+  // Step 1: our own @blitzts scope package wins; never fetch upstream when hit.
+  if (info.strategy === "scope") {
+    const scopeDir = info.scope?.dir || (opts.scope !== false ? findScopePackage(info.name, opts)?.dir : null);
+    const scoped = scopeDir ? emitScopeSource(scopeDir, info.dir, dst) : null;
+    if (!scoped) return null;
+    return {
+      pkg: info.name,
+      version: info.version,
+      buildKind: "scope-ts",
+      sourceKind: "ts",
+      entry: scoped.entry,
+      emitted: scoped.emitted.length,
+      declared: scoped.declared.length,
+      commit: "",
+      scopeName: scoped.scopeName,
+      scopeVersion: scoped.scopeVersion,
+      needsFlowStrip: false,
+      dir: dst,
+    };
+  }
+
   let upstreamDir = info.dir;
   let commit = "";
   let layoutOverride = null;
@@ -169,7 +198,6 @@ export function buildPortedPackage(info, cacheDir, opts = {}) {
     layoutOverride = { ...detectBuildLayout(info.dir, npmPkg), sourceKind: "js", mapping: "shipped-js", hasSrcTs: false, hasFlow: info.form === "flow-js", kind: info.form === "flow-js" ? "flow-js" : "js-jsdoc" };
   }
 
-  const dst = path.join(opts.outRoot || path.join(opts.nativeDir || process.cwd(), ".source-packages"), ...info.name.split("/"));
   const result = emitIsomorphicTs(upstreamDir, info.dir, dst, layoutOverride);
   if (!result.emitted.length) {
     fs.rmSync(dst, { recursive: true, force: true });
@@ -230,7 +258,8 @@ export function portDependencies(opts = {}) {
     ported.push({
       pkg: info.name, version: info.version, form: info.form,
       buildKind: built.buildKind, sourceKind: built.sourceKind,
-      strategy: info.strategy, entry: built.entry, emitted: built.emitted,
+      strategy: info.strategy, scopeName: built.scopeName || "",
+      entry: built.entry, emitted: built.emitted,
       declared: built.declared, commit: built.commit, needsFlowStrip: built.needsFlowStrip,
       reason: info.reason,
     });
@@ -319,7 +348,7 @@ export function analyzeAndReplaceDeps(opts = {}) {
           : typesField.replace(/\.(?:[cm]?js)$/, "") + ".ts")
         : "./index.ts";
       replaced.push({ pkg: info.name, version: info.version, buildKind: info.buildKind,
-        strategy: info.strategy, entry, dryRun: true });
+        strategy: info.strategy, scopeName: info.scope?.name || "", entry, dryRun: true });
       continue;
     }
 
@@ -345,7 +374,8 @@ export function analyzeAndReplaceDeps(opts = {}) {
     fs.rmSync(built.dir, { recursive: true, force: true });
     replaced.push({
       pkg: info.name, version: info.version, buildKind: built.buildKind,
-      strategy: info.strategy, entry: built.entry, emitted: built.emitted,
+      strategy: info.strategy, scopeName: built.scopeName || "",
+      entry: built.entry, emitted: built.emitted,
       declared: built.declared, commit: built.commit,
       storeDir: path.relative(projectRoot, storeDir),
       backup: path.relative(projectRoot, backup),

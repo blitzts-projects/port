@@ -22,10 +22,11 @@
     "./scan": "./src/scan.mjs",
     "./upstream-source": "./src/upstream-source.mjs",
     "./build-layout": "./src/build-layout.mjs",
-    "./dependency-port": "./src/dependency-port.mjs"
+    "./dependency-port": "./src/dependency-port.mjs",
+    "./scope-packages": "./src/scope-packages.mjs"
   },
   "scripts": {
-    "test": "node test/transform.test.mjs && node test/patch-npm.test.mjs && node test/build-layout.test.mjs && node test/dependency-port.test.mjs"
+    "test": "node test/transform.test.mjs && node test/patch-npm.test.mjs && node test/build-layout.test.mjs && node test/dependency-port.test.mjs && node test/scope-packages.test.mjs"
   },
   "dependencies": {
     "typescript": "^7.1.2"

@@ -13,9 +13,25 @@ description: >
 本 skill 是 `@blitzts/port` 包（https://github.com/blitzts-projects/port，
 本地 `/workspace/blitzts-port`）的随包手册。工具与经验同步演进，改规则必须先过回归测试。
 
-## 一、先判源码形态，再选起点（关键！不要从 `dist/index.js` 反推）
+## 一、先查我们的 scope 包，再判源码形态（关键！不要从 `dist/index.js` 反推）
 
-npm 包只带编译产物，源码形态必须查上游仓库的 `package.json` `prepare` 脚本：
+**第零步（最高优先级）：先查 `@blitzts/*` scope 下有没有已经移植好的 TS 包**。
+命中就直接用 scope 包的 TS 源码，绝不重复拉上游或再手工移植：
+
+| 上游包 | 我们的 scope 包 |
+|---|---|
+| `react` / `react-dom` | `@blitzts/react` / `@blitzts/react-dom` |
+| `@codemirror/state` | `@blitzts/cm-state` |
+| `@lezer/common` | `@blitzts/lezer-common` |
+| DOM 全局与类型垫片 | `@blitzts/dom`（`globals.ts` / `dom.ts`） |
+
+`analyze-deps` 内置 scope-first 解析：查找顺序为
+`--scope <dir>` → `BLITZTS_SCOPE_DIR` → `<root>/node_modules/@blitzts/*` →
+同级 `blitz-scriptc/dist/npm`、`blitzts-react/dist/npm`；
+命中时 `strategy=scope` / `buildKind=scope-ts`，跳过上游 git 克隆。
+移植产物落到 `@blitzts/*` scope 后，后续 `analyze-deps` 自动复用，形成闭环。
+
+**第一步（scope 未命中）：判源码形态**——npm 包只带编译产物，源码形态必须查上游仓库的 `package.json` `prepare` 脚本：
 
 | 形态 | 代表包 | 起点 | 处理 |
 |---|---|---|---|
@@ -70,7 +86,7 @@ ScriptC 源码 `packages/compiler/src/project-config.ts` 与
 
 ## 二、移植流程（五步，每包相同）
 
-1. **取源码**：按上表拉上游 `src/*.ts`（或 JS+JSDoc），记录上游 commit 作为基线。
+1. **取源码**：先查 `@blitzts/*` scope 包；没有再按上表拉上游 `src/*.ts`（或 JS+JSDoc），记录上游 commit 作为基线。DOM 相关类型/全局优先复用 `@blitzts/dom`。
 2. **类型与依赖落位**：TS 源码保留显式类型；JSDoc 源码提升为显式 TS 标注；
    上游包间依赖改指向 `@blitzts/*`；零 `any`、零 `__DEV__`、零动态槽。
 3. **静态化**：跑 `blitzts-port staticize`，展开 `import.meta.glob`、dynamic import、
@@ -138,6 +154,7 @@ blitzts-port upstream materialize <native-dir> [real-node-modules]
 blitzts-port analyze-deps <project-root>            # 体检报告（dry-run，写 deps-report.json）
 blitzts-port analyze-deps <project-root> --apply    # 备份原包并就地替换 node_modules 里的 JS
 blitzts-port analyze-deps <project-root> --all --deep --no-upstream
+blitzts-port analyze-deps <project-root> --scope /path/to/scope --apply   # 优先用 @blitzts scope 源码
 ```
 
 `analyze-deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）
