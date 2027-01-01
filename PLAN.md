@@ -1,0 +1,68 @@
+# CodeMirror 全家桶 → ScriptC 原生 TS 移植计划
+
+目标：把 OpenIDEA 依赖的全部 CodeMirror 系包移植成 `@blitzts/cm-*` /
+`@blitzts/lezer-*` 严格 TS 包，ScriptC 直接编译，不再依赖上游 JS。
+方法论与工具见 `skill/SKILL.md`（五步流程 + SC 翻译规则）。
+
+## 1. 移植对象与规模（实测行数 = JS 实现行 + 类型声明行）
+
+| 层 | 包 | JS 行 | d.ts 行 | OpenIDEA 引用次数 | 依赖 |
+|---|---|---|---|---|---|
+| L0 | @marijn/find-cluster-break | 87 | — | 间接 | — |
+| L0 | w3c-keyname | ~40 | — | 间接 | — |
+| L0 | crelt | ~40 | — | 间接 | — |
+| L0 | style-mod | 177 | — | 间接 | — |
+| L1 | @lezer/common | 2258 | 1174 | 258 | — |
+| L1 | @lezer/highlight | 927 | 624 | 49 | common |
+| L1 | @lezer/lr | 1928 | 348 | 22 | common |
+| L2 | @codemirror/state | 3987 | 1726 | 628 | find-cluster-break |
+| L3 | @codemirror/view | 12263 | 2440 | 538 | state, style-mod, w3c-keyname |
+| L4 | @codemirror/language | 2519 | 1059 | 325 | state, view, lezer×3, style-mod, crelt |
+| L4 | @codemirror/commands | 1826 | 658 | 63 | state, view, language, keymap |
+| L4 | @codemirror/search | 1238 | 396 | 7 | state, view, crelt |
+| L4 | @codemirror/autocomplete | 2137 | 649 | 64 | state, view, language |
+| L4 | @codemirror/lint | 956 | 195 | 9 | state, view, crelt |
+| L4 | @codemirror/merge | 1773 | 434 | 21 | state, view, language, search |
+| L4 | @codemirror/legacy-modes | — | — | 20 | — |
+| L5 | lang-html/javascript/markdown/java/sql | ~各1-3k | — | 24/9/8/7/6 | language + @lezer 语法包 |
+
+核心链合计约 **30k 行实现 + 9k 行类型**。L0+L1+L2 = 8.4k 行；view 一包占 40%。
+
+## 2. 批次与里程碑（每批 = 移植五步 + verify.sh 0 error + push）
+
+- **M1（L0 叶子 + L1 lezer 三件套）**：~5.9k 行。find-cluster-break/style-mod 已有
+  17 处等价改写经验（PATCHES 表）可直接翻译成 TS 写法。验收：4+3 包 coverage 0 error。
+- **M2（@codemirror/state）**：5.7k 行，状态机核心。已知的 2 处 SC1090/SC2020
+  写法按规则直接落 TS。依赖 M1 的 find-cluster-break。
+- **M3（@codemirror/view）**：14.7k 行，最大单包。强制拆分：
+  `view/{rect,docview,inputview,contentview,overlay,theme,widgets,...}` 每文件 <2000 行。
+  已知 12 处补丁全部按翻译规则落 TS。依赖 M2。
+- **M4（language + commands + search）**：5.6k 行。language 触发过编译器
+  soundness panic——移植成 TS 后该路径重测，若仍触发则报上游 scriptc。
+- **M5（autocomplete / lint / merge / legacy-modes）**：5.1k 行。
+- **M6（lang-* 语法包 + @lezer 语法）**：语法包多为生成 parser + 数据表，
+  优先尝试 `@lezer/generator` 产出 TS 而非手写。
+- **M7（OpenIDEA 切换）**：`vite.native.config.mts` alias `@codemirror/*` →
+  `@blitzts/cm-*`，重新生成 native 输出，全图分片 coverage 0 error。
+
+## 3. 工具与产物
+
+- 工具包：`@blitzts/port`（本仓库）— staticize / stub / patch / materialize / scan。
+- 产物仓库：`packages/cm-state` 等随本仓库演进（单仓库 monorepo，pnpm workspace）。
+- 每包 `verify.sh`：`blitzts-port scan` 分片 0 error + 行为用例 + `pnpm test`。
+- 上游 PATCHES 表（17 条）作为 M1-M3 的逐条翻译对照，翻译完成一条在表里标记"已落 TS"。
+
+## 4. 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| view 14.7k 行工作量最大 | 按 M3 拆文件清单逐文件推进，单文件 <2000 行 |
+| 编译器 soundness panic（language） | M4 重测；仍触发则给 scriptc 提最小复现报告 |
+| 语法包生成 parser 的表驱动写法 | M6 先探针 `@lezer/generator --type-script` 产物能否直接过编译 |
+| 长任务中断 | 一律走 scan 分片（<35s/片，断点续跑）；git 改动即写即推 |
+| 行为等价性 | 每包带上游行为快照用例（selection/undo/measure 抽样） |
+
+## 5. 会话纪律
+
+动工前 pull --rebase；每完成一个文件/一批测试立即 commit+push；
+诊断只跑 scan 分片；新补丁必须过 `pnpm test` 漂移断言。

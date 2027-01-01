@@ -1,0 +1,33 @@
+{
+  "name": "@blitzts/port",
+  "version": "0.1.0",
+  "description": "Porting toolchain for @blitzts: staticize upstream TSX/TS into strict native TS for scriptc, manage stub/real node_modules views, apply drift-checked equivalence patches, and run chunked coverage scans.",
+  "type": "module",
+  "bin": {
+    "blitzts-port": "./bin/port.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "test",
+    "skill",
+    "PLAN.md"
+  ],
+  "exports": {
+    "./transform": "./src/transform.mjs",
+    "./aliases": "./src/aliases.mjs",
+    "./stub-npm": "./src/stub-npm.mjs",
+    "./patch-npm": "./src/patch-npm.mjs",
+    "./materialize-npm": "./src/materialize-npm.mjs",
+    "./scan": "./src/scan.mjs"
+  },
+  "scripts": {
+    "test": "node test/transform.test.mjs && node test/patch-npm.test.mjs"
+  },
+  "dependencies": {
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
