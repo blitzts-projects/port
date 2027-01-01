@@ -19,6 +19,7 @@
  *   --max <n>              Max packages to analyze (default 60)
  *   --apply                Replace packages in place (default: dry-run report only)
  *   --port-all             Also rewrite JS + .d.ts packages to TS (normally not needed)
+ *   --no-staticize         Skip staticizing dynamic import() in shipped JS packages
  *   --no-upstream          Use shipped JS+JSDoc instead of upstream TS source
  *   --scope <dir>          Additional @blitzts scope root (repeatable / comma-separated)
  *   --no-scope             Skip @blitzts scope lookup
@@ -33,7 +34,7 @@ import { analyzeAndReplaceDeps } from "../src/dependency-port.mjs";
 function parseArgs(argv) {
   const args = {
     projectRoot: "", srcDir: "", all: false, only: [], deep: false, maxPackages: 60,
-    apply: false, portAll: false, upstream: true, scope: true, scopeRoots: [],
+    apply: false, portAll: false, staticize: true, upstream: true, scope: true, scopeRoots: [],
     sourceOverrides: {}, minJsLines: 0, report: "",
   };
   for (let i = 2; i < argv.length; i++) {
@@ -44,6 +45,7 @@ function parseArgs(argv) {
     if (a === "--deep") { args.deep = true; continue; }
     if (a === "--no-upstream") { args.upstream = false; continue; }
     if (a === "--no-scope") { args.scope = false; continue; }
+    if (a === "--no-staticize") { args.staticize = false; continue; }
     if (a === "--scope") {
       for (const p of argv[++i].split(",")) {
         if (p.trim()) args.scopeRoots.push(path.resolve(p.trim()));
@@ -82,6 +84,7 @@ const report = analyzeAndReplaceDeps({
   maxPackages: args.maxPackages,
   apply: args.apply,
   portAll: args.portAll,
+  staticize: args.staticize,
   upstream: args.upstream,
   scope: args.scope,
   scopeRoots: args.scopeRoots,
@@ -90,7 +93,8 @@ const report = analyzeAndReplaceDeps({
   reportFile: args.report,
 });
 
-console.log(`analyzed: ${report.analyzed.length}, ${args.apply ? "replaced in place" : "would replace (dry-run)"}: ${report.replaced.length}, already TS / skipped: ${report.skipped.length}`);
+console.log(`analyzed: ${report.analyzed.length}, ${args.apply ? "replaced in place" : "would replace (dry-run)"}: ${report.replaced.length}, staticized: ${report.staticized.length}, already TS / skipped: ${report.skipped.length}`);
+for (const s of report.staticized) console.log(`  ~ ${s.pkg}@${s.version} staticized ${s.files.length} file(s): ${s.files.join(", ")}`);
 for (const a of report.analyzed) {
   console.log(`  ${a.needsPort ? "PORT " : "OK   "} ${a.name}@${a.version} form=${a.form} build=${a.buildKind} js=${a.jsLines} strategy=${a.strategy}`);
 }

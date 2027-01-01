@@ -149,6 +149,21 @@ try {
   assert.equal(replacedManifest.exports["."].import, "./dist/index.ts");
   const backupDir = path.join(proj, applied.backupDir);
   assert.equal(fs.existsSync(path.join(backupDir, "leaf-jsdoc", "dist", "index.js")), true, "original JS must be backed up");
+
+  // --- one-shot staticize of dynamic import() inside shipped JS + .d.ts ---
+  const dynDir = path.join(realRoot2, "dyn-js");
+  write(path.join(dynDir, "package.json"), JSON.stringify({ name: "dyn-js", version: "1.0.0", types: "dist/index.d.ts", exports: { ".": "./dist/index.js" } }));
+  write(path.join(dynDir, "dist", "index.d.ts"), "export declare function load(): Promise<string>;\n");
+  write(path.join(dynDir, "dist", "index.js"), 'export const load = () => import("leaf-jsdoc").then(m => m.key);\n');
+  write(path.join(proj, "src", "main.ts"), 'import { load } from "dyn-js";\nconsole.log(load);\n');
+  const stat = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: true, scope: false });
+  assert.equal(stat.staticized.length, 1);
+  assert.equal(stat.staticized[0].pkg, "dyn-js");
+  assert.equal(stat.replaced.length, 0, "JS + .d.ts packages are not ported to TS");
+  const statCode = fs.readFileSync(path.join(dynDir, "dist", "index.js"), "utf8");
+  assert.match(statCode, /Promise\.resolve\(__blitzStatic0\.key\)/);
+  assert.ok(!statCode.includes(".then("));
+  assert.ok(fs.existsSync(path.join(proj, stat.staticized[0].backup, "dist", "index.js")));
   console.log("dependency-port pipeline tests passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -71,7 +71,7 @@
 - 产物仓库：`packages/cm-state` 等随本仓库演进（单仓库 monorepo，pnpm workspace）。
 - 每包 `verify.sh`：`blitzts-port scan` 分片 0 error + 行为用例 + `pnpm test`。
 - 上游基线：每包记录 `code.haverbeke.berlin/codemirror/<pkg>.git` 对应版本 commit。
-- 上游 PATCHES 表（17 条）作为 M1-M3 的 SC 约束对照，在 TS 源码中定位等价形态。
+- 上游 PATCHES 表（16 条）作为 M1-M3 的 SC 约束对照，在 TS 源码中定位等价形态。
 
 ## 4. 风险与对策
 
@@ -87,3 +87,40 @@
 
 动工前 pull --rebase；每完成一个文件/一批测试立即 commit+push；
 诊断只跑 scan 分片；新补丁必须过 `pnpm test` 漂移断言。
+
+## 6. 实测修订（2027-01-01）：不做全量 JS→TS 移植
+
+ScriptC 0.6.1 **原生编译 `JS + .d.ts`**：`crelt`、`w3c-keyname`、
+`@marijn/find-cluster-break`、`style-mod@4.1.4` 全部 `0 error`。
+此前 79 个 `SC0001` 是把 `.js` 强行改名 `.ts` 后由 TS 严格模式产生的假问题。
+因此 `analyze-deps` 默认跳过 `dts-js`，只移植 `js-only` / `flow-js`；
+CodeMirror 链 47 个包在形态层面**无一需要 JS→TS 移植**。
+
+### CodeMirror 链全图基线（51 包 + 3 叶子，~85s，99% static）
+
+先修 `@lezer/common/dist/tree.ts` 的 `import type {Parser}` 循环导入补丁
+（否则 preflight `SC1016` 直接挡住全图），并把 `@blitzts/dom` 与 `crelt`
+纳入视图消除假阳性；再对 `language-data` 的 `import('...').then(m => ...)`
+做命名空间内联静态化（codemod 新增能力，`analyze-deps --apply` 自动对
+ESM `.js`/`.mjs` 执行，跳过 `.cjs`）：
+
+- 静态化前：`percentStatic 98`，215 条诊断、`SC2013` 110、`language-data` 136；
+- 静态化后：`percentStatic 99`，93 条诊断、`SC2013` 0、`language-data` **0**。
+
+剩余 93 条按包分布：
+
+| 包 | 数量 | 根因 |
+|---|---|---|
+| `@lezer/common` | 36 | 抽象泛型方法、class 循环/继承、SC6001 数组转换拷贝、SC1031 解构 |
+| `@lezer/lr` | 14 | 方法覆盖签名、union conversion、SC6104 `void \| T` / `ParserSpec` |
+| `@codemirror/commands` | 12 | 全局 `Intl.*` 作为函数值（类型世界噪声，非包逻辑） |
+| `@codemirror/language` | 8 | `NodeProp<any>`、`navigator.scheduling` 无 lowering |
+| `@codemirror/merge` | 7 | 嵌套解构、PrecExtension/FacetProvider 类身份 |
+| `@codemirror/legacy-modes` | 4 | 静态化后新纳入图的子路径模式 |
+| `@codemirror/search` | 4 | `RegExpCursor` 构造函数返回非实例、`RegExp\|undefined.exec` |
+| 其余 8 包 | 各 1 | `NodeProp<any>` / `ContextTracker<any>` / `NodeWeakMap<any>` 等 `any` 泛型 |
+
+`analyze-deps --deep --max 200` 实测：200 个包中仅 12 个真正需要移植
+（`js-only`/`flow-js`），包括 `react`/`react-dom`（命中 `@blitzts` scope）、
+`aria-query`、`@babel/runtime`、`scheduler`、`d3`、`cytoscape-fcose` 等；
+CodeMirror 链 47 个包均为 `dts-js` 或已 `source-ts`。

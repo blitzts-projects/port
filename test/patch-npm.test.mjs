@@ -33,6 +33,17 @@ try {
     const dst = path.join(tmp, pkg);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.cpSync(src, dst, { recursive: true, dereference: false });
+    // If patches were already applied in place, restore the pre-patch text on
+    // the temp copy so drift is still checked against the real installed source.
+    // Reverse order so chained patches (e.g. state's two hasOwnProperty edits)
+    // unwind cleanly back to the installed source.
+    for (const p of PATCHES.filter((x) => x.pkg === pkg).reverse()) {
+      const file = path.join(dst, p.file);
+      const text = fs.readFileSync(file, "utf8");
+      if (text.includes(p.replace) && !text.includes(p.find)) {
+        fs.writeFileSync(file, text.replace(p.replace, p.find));
+      }
+    }
   }
   const applied = applyPatches(tmp);
   assert.equal(applied, PATCHES.length, "every patch must match exactly once");

@@ -143,6 +143,18 @@ assert.equal(mapped.diagnostics.length, 0);
 assert.match(mapped.code, /import \* as __blitzStatic0 from "\.\/dep\.ts";/);
 assert.ok(!mapped.code.includes('"../src/dep.ts"'));
 
+// import("pkg").then(m => m.foo()) inlines the static namespace so no module
+// namespace crosses Promise.prototype.then's checked-dynamic boundary (SC1090).
+const thenInlined = transformSource({
+  fileName: path.join(src, "then.ts"),
+  emitFile: path.join(tmp, "out", "src", "then.ts"),
+  sourceText: 'export const load = () => import("crelt").then(m => m.crel("div"));\n',
+});
+assert.equal(thenInlined.diagnostics.filter((d) => d.severity === "error").length, 0);
+assert.match(thenInlined.code, /import \* as __blitzStatic0 from "crelt";/);
+assert.match(thenInlined.code, /Promise\.resolve\(__blitzStatic0\.crel\("div"\)\)/);
+assert.ok(!thenInlined.code.includes(".then("));
+
 const reactNs = transformSource({
   fileName: path.join(src, "react-ns.tsx"),
   emitFile: path.join(tmp, "out", "src", "react-ns.tsx"),

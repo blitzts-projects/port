@@ -167,12 +167,19 @@ blitzts-port analyze-deps <project-root> --port-all --apply               # 强�
 
 `analyze-deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）
 与包体量；**默认跳过 `dts-js`（ScriptC 原生编译 JS + `.d.ts`）**，只移植无声明 JS / Flow JS，
-或显式 `--port-all`。`--apply` 时原包先备份到
-`<project-root>/.node-modules-backup/<时间戳>/`，包内 `.js` 移除、同 stem `.ts`
-写入、`package.json` 加 `"scriptc": { "source": true }` 并把 `exports` 指向 `.ts`。
-**只需执行一次**，之后每次 build/ScriptC 都直接从 TS 编译依赖包，无需手工加标记。
+或显式 `--port-all`。`--apply` 时原包**先备份**到
+`<project-root>/.node-modules-backup/<时间戳>/`，再：
+- 需移植的包：移除 `.js`、同 stem `.ts` 写入、`package.json` 加
+  `"scriptc": { "source": true }` 并把 `exports` 指向 `.ts`；
+- `dts-js` 包：对 ESM `.js`/`.mjs`（**跳过 `.cjs`**）中的 `import('...').then(m => ...)`
+  做命名空间内联静态化（`Promise.resolve(__blitzStaticN.xxx())`），消除 `SC2013`/`SC1090`；
+  可用 `--no-staticize` 关闭。
 
-新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（17+ 补丁全量断言）。
+**只需执行一次**，之后每次 build/ScriptC 都直接从静态模块图编译依赖包。
+注意 pnpm 的 `node_modules` 与 store 是硬链接：`--apply` 是就地修改，备份必须在写入前完成。
+
+新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（16+ 补丁全量断言，
+且测试对已就地打补丁的安装包会先逆序还原再验证，防止版本漂移漏检）。
 
 ## 六、工程踩坑清单（会话与管线）
 

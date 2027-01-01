@@ -25,6 +25,7 @@ import {
   referencedPackages, resolveRealPackage,
 } from "./upstream-source.mjs";
 import { emitScopeSource, findScopePackage } from "./scope-packages.mjs";
+import { transformSource } from "./transform.mjs";
 
 const DTS_RE = /\.d\.[cm]?ts$/;
 const TS_RE = /\.(?:ts|tsx|mts|cts)$/;
@@ -317,6 +318,26 @@ export function portDependencies(opts = {}) {
  *
  * Returns `{ analyzed, replaced, skipped, backupDir }`.
  */
+/** Plan static expansion of dynamic import() in shipped ESM JS, without writing. */
+function planStaticize(storeDir) {
+  const planned = [];
+  for (const file of walk(storeDir)) {
+    // Only ESM files: rewriting import() to static import in .cjs would turn
+    // CommonJS into invalid syntax at Node runtime.
+    if (!/\.m?js$/.test(file)) continue;
+    const src = fs.readFileSync(file, "utf8");
+    if (!src.includes("import(")) continue;
+    const r = transformSource({
+      fileName: file.replace(/\.m?js$/, ".ts"),
+      sourceText: src,
+    });
+    if (r.diagnostics.some((d) => d.severity === "error")) continue;
+    if (r.code === src) continue;
+    planned.push({ file, rel: path.relative(storeDir, file), code: r.code });
+  }
+  return planned;
+}
+
 export function analyzeAndReplaceDeps(opts = {}) {
   const projectRoot = path.resolve(opts.projectRoot || ".");
   const realRoot = path.resolve(opts.realRoot || path.join(projectRoot, "node_modules"));
@@ -341,10 +362,36 @@ export function analyzeAndReplaceDeps(opts = {}) {
   const analyzed = collectDependencyPackages(realRoot, seeds, opts);
   const replaced = [];
   const skipped = [];
+  const staticized = [];
   let backupDir = "";
+  const ensureBackup = (storeDir, info) => {
+    if (!backupDir) {
+      backupDir = path.join(projectRoot, ".node-modules-backup", new Date().toISOString().replace(/[:.]/g, "-"));
+      fs.mkdirSync(backupDir, { recursive: true });
+    }
+    const backup = path.join(backupDir, ...info.name.split("/"));
+    if (!fs.existsSync(backup)) fs.cpSync(storeDir, backup, { recursive: true });
+    return backup;
+  };
 
   for (const info of analyzed) {
-    if (!info.needsPort) { skipped.push({ pkg: info.name, reason: info.reason }); continue; }
+    if (!info.needsPort) {
+      if (opts.apply === true && opts.staticize !== false) {
+        const storeDir = fs.realpathSync(info.dir);
+        const planned = planStaticize(storeDir);
+        if (planned.length > 0) {
+          const backup = ensureBackup(storeDir, info);
+          for (const p of planned) fs.writeFileSync(p.file, p.code);
+          staticized.push({
+            pkg: info.name, version: info.version, files: planned.map((p) => p.rel),
+            storeDir: path.relative(projectRoot, storeDir),
+            backup: path.relative(projectRoot, backup),
+          });
+        }
+      }
+      skipped.push({ pkg: info.name, reason: info.reason });
+      continue;
+    }
 
     if (opts.apply !== true) {
       const npmPkg = readJson(path.join(info.dir, "package.json")) || {};
@@ -364,13 +411,7 @@ export function analyzeAndReplaceDeps(opts = {}) {
 
     // Real store directory (pnpm symlinks resolve into .pnpm/...).
     const storeDir = fs.realpathSync(info.dir);
-    if (!backupDir) {
-      backupDir = path.join(projectRoot, ".node-modules-backup", new Date().toISOString().replace(/[:.]/g, "-"));
-      fs.mkdirSync(backupDir, { recursive: true });
-    }
-    const backup = path.join(backupDir, ...info.name.split("/"));
-    fs.rmSync(backup, { recursive: true, force: true });
-    fs.cpSync(storeDir, backup, { recursive: true });
+    const backup = ensureBackup(storeDir, info);
 
     // Remove shipped JS implementations, then copy the isomorphic TS tree in
     // (d.ts files included, so siblings pair exactly as published).
@@ -393,6 +434,7 @@ export function analyzeAndReplaceDeps(opts = {}) {
   const report = {
     analyzed: analyzed.map(({ dir, ...rest }) => rest),
     replaced,
+    staticized,
     skipped,
     backupDir: backupDir ? path.relative(projectRoot, backupDir) : "",
   };

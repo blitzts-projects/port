@@ -473,6 +473,48 @@ export function transformSource(opts) {
     return staticImportRecord(spec, absFile, rawText, hoist).ident;
   }
 
+  // Resolve a static string dynamic-import specifier to a hoisted namespace ident.
+  function staticIdentForSpec(rawSpec) {
+    const qIndex = rawSpec.indexOf("?");
+    const rawBare = qIndex < 0 ? rawSpec : rawSpec.slice(0, qIndex);
+    const query = qIndex < 0 ? "" : rawSpec.slice(qIndex + 1);
+    const bare = aliases.length > 0 ? applyAliases(rawBare, aliases, fileName) : rawBare;
+    let absFile = null;
+    let rawText = null;
+    if (bare.startsWith(".") || path.isAbsolute(bare)) {
+      const candidate = path.resolve(path.dirname(fileName), bare);
+      if (query === "raw" && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        absFile = candidate;
+        rawText = fs.readFileSync(candidate, "utf8");
+      } else {
+        absFile = resolveLocalTsFile(candidate);
+        if (!absFile && bare.endsWith(".json") && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          absFile = candidate;
+        }
+      }
+    }
+    if (absFile || !(bare.startsWith(".") || path.isAbsolute(bare))) {
+      return staticImportFor(rawSpec, absFile, rawText);
+    }
+    return null;
+  }
+
+  // Replace free identifier tokens in source text, skipping strings/templates/comments.
+  function replaceFreeIdentifier(text, from, to) {
+    const re = /[A-Za-z_$][\w$]*/g;
+    let out = "", last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0] !== from) continue;
+      const before = text.slice(0, m.index);
+      // Skip if inside a string, template, or comment by counting unescaped quotes.
+      const quotes = (before.match(/(?<!\\)(?:'|"|`)/g) || []).length;
+      if (quotes % 2 === 1) continue;
+      out += text.slice(last, m.index) + to;
+      last = m.index + m[0].length;
+    }
+    return out + text.slice(last);
+  }
+
   function visit(node) {
     if (node === undefined) return undefined;
     // import.meta.glob(...) -> static object of eager/sync module imports
@@ -541,32 +583,35 @@ export function transformSource(opts) {
         addDiagnostic(node, DIAGNOSTIC_CODES.BLOCKER, `unsupported import.meta.${key}`);
       }
     }
+    // import("literal").then(m => expr) -> Promise.resolve(expr with m inlined)
+    // Inlining the static namespace avoids sending a module namespace across
+    // Promise.prototype.then's checked-dynamic boundary (SC1090).
+    if (is.isCallExpression(node) && is.isPropertyAccessExpression(node.expression)
+      && node.expression.name?.text === "then"
+      && is.isCallExpression(node.expression.expression)
+      && node.expression.expression.expression?.kind === SyntaxKind.ImportKeyword) {
+      const arg = node.expression.expression.arguments[0];
+      const cb = node.arguments[0];
+      const param = cb?.parameters?.[0]?.name;
+      if (arg && is.isStringLiteral(arg) && cb
+        && (is.isArrowFunction(cb) || is.isFunctionExpression(cb))
+        && cb.parameters.length === 1 && param && is.isIdentifier(param)) {
+        const ident = staticIdentForSpec(arg.text);
+        if (ident) {
+          const bodyText = sf.text.slice(cb.body.getStart(sf), cb.body.getEnd());
+          const inlined = replaceFreeIdentifier(bodyText, param.text, ident);
+          const inlineSf = api.createSourceFile("__blitz_inline.ts", `(${inlined})`, { scriptKind: ScriptKind.TS }).sourceFile;
+          const expr = inlineSf.statements[0]?.expression?.expression;
+          if (expr) return promiseResolve(visit(expr));
+        }
+      }
+    }
     // dynamic import("literal") -> Promise.resolve(<hoisted static namespace import>)
     if (is.isCallExpression(node) && node.expression?.kind === SyntaxKind.ImportKeyword) {
       const arg = node.arguments[0];
       if (arg && is.isStringLiteral(arg)) {
-        const rawSpec = arg.text;
-        const qIndex = rawSpec.indexOf("?");
-        const rawBare = qIndex < 0 ? rawSpec : rawSpec.slice(0, qIndex);
-        const query = qIndex < 0 ? "" : rawSpec.slice(qIndex + 1);
-        const bare = aliases.length > 0 ? applyAliases(rawBare, aliases, fileName) : rawBare;
-        let absFile = null;
-        let rawText = null;
-        if (bare.startsWith(".") || path.isAbsolute(bare)) {
-          const candidate = path.resolve(path.dirname(fileName), bare);
-          if (query === "raw" && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-            absFile = candidate;
-            rawText = fs.readFileSync(candidate, "utf8");
-          } else {
-            absFile = resolveLocalTsFile(candidate);
-            if (!absFile && bare.endsWith(".json") && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-              absFile = candidate;
-            }
-          }
-        }
-        if (absFile || !(bare.startsWith(".") || path.isAbsolute(bare))) {
-          return promiseResolve(f.createIdentifier(staticImportFor(rawSpec, absFile, rawText)));
-        }
+        const ident = staticIdentForSpec(arg.text);
+        if (ident) return promiseResolve(f.createIdentifier(ident));
       }
       addDiagnostic(node, DIAGNOSTIC_CODES.BLOCKER, "dynamic import() requires a static string specifier");
       return promiseResolve(f.createIdentifier("undefined"));
