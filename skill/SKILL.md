@@ -31,12 +31,19 @@ description: >
 命中时 `strategy=scope` / `buildKind=scope-ts`，跳过上游 git 克隆。
 移植产物落到 `@blitzts/*` scope 后，后续 `analyze-deps` 自动复用，形成闭环。
 
-**第一步（scope 未命中）：判源码形态**——npm 包只带编译产物，源码形态必须查上游仓库的 `package.json` `prepare` 脚本：
+**第一步（scope 未命中）：先判发布物形态**——**`.js` + `.d.ts` 是 ScriptC 原生支持形态，不要转成 `.ts`**。
+实测 `crelt@1.0.7`、`w3c-keyname@2.2.8`、`@marijn/find-cluster-break@1.0.4`、
+`style-mod@4.1.4`（打 `StyleSet` 等价补丁后）原始 JS+d.ts 均 `percentStatic 100`、0 error。
+把 `.js` 强行改名 `.ts` 反而触发 TS 严格模式的隐式 any（`SC0001`，79 个）。
+只有**无 `.d.ts` 的 JS**、**Flow JS**、或**编译期有 SC 阻塞且上游有原生 TS** 的包才需要同构移植；
+后者的 SC 阻塞优先用 `PATCHES` 等价补丁解决。
+
+**第二步（需要移植时）：查上游源码形态**——源码形态必须查上游仓库的 `package.json` `prepare` 脚本：
 
 | 形态 | 代表包 | 起点 | 处理 |
 |---|---|---|---|
 | **原生 TS** | `@codemirror/*`（`cm-buildhelper src/index.ts`）、`@lezer/*`（`src/*.ts`） | 上游 git 的 `src/*.ts` | 已有完整类型；只做依赖重定向 + SC 约束收敛 + 静态化 |
-| **JS + JSDoc** | `style-mod`、`crelt`、`w3c-keyname`、`@marijn/find-cluster-break` | 上游 `.js` + `.d.ts` | JSDoc `@param/@returns/@typedef/@type` 提升为显式 TS 标注，产出 `.ts` |
+| **JS + JSDoc（`.js` + `.d.ts`）** | `style-mod`、`crelt`、`w3c-keyname`、`@marijn/find-cluster-break` | 保留发布 JS + `.d.ts` | **无需转 TS**；有 SC 阻塞时打 `PATCHES` 等价补丁（如 `style-mod` 的 `StyleSet`） |
 | **Flow** | React / React-DOM 官方源码 | 上游 `.js` + Flow 注解 | Flow→TS 严格化，零 `any`/`__DEV__`/动态槽 |
 
 实测：`@codemirror/state`、`@codemirror/view`、`@codemirror/language`、
@@ -155,10 +162,12 @@ blitzts-port analyze-deps <project-root>            # 体检报告（dry-run，�
 blitzts-port analyze-deps <project-root> --apply    # 备份原包并就地替换 node_modules 里的 JS
 blitzts-port analyze-deps <project-root> --all --deep --no-upstream
 blitzts-port analyze-deps <project-root> --scope /path/to/scope --apply   # 优先用 @blitzts scope 源码
+blitzts-port analyze-deps <project-root> --port-all --apply               # 强制把 JS+.d.ts 也转 TS（通常不需要）
 ```
 
 `analyze-deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）
-与包体量，按上表穷举的打包方式同构输出 TS。`--apply` 时原包先备份到
+与包体量；**默认跳过 `dts-js`（ScriptC 原生编译 JS + `.d.ts`）**，只移植无声明 JS / Flow JS，
+或显式 `--port-all`。`--apply` 时原包先备份到
 `<project-root>/.node-modules-backup/<时间戳>/`，包内 `.js` 移除、同 stem `.ts`
 写入、`package.json` 加 `"scriptc": { "source": true }` 并把 `exports` 指向 `.ts`。
 **只需执行一次**，之后每次 build/ScriptC 都直接从 TS 编译依赖包，无需手工加标记。

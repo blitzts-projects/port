@@ -16,7 +16,8 @@
   → 直接取 `src/*.ts`，**不需要 JSDoc→TS 或 Flow→TS 类型提升**，只做
   依赖重定向 + SC 约束收敛 + 静态化。
 - 4 个叶子小包（`style-mod`、`crelt`、`w3c-keyname`、`@marijn/find-cluster-break`）：
-  **JS + JSDoc / 独立 `.d.ts`** → 需做 JSDoc→TS 提升（量很小，共 ~350 行）。
+  **JS + JSDoc / 独立 `.d.ts`** → 实测 ScriptC 原生编译（无需转 TS）；
+  仅 `style-mod` 需打 `StyleSet` 等价补丁消除 2 条 `SC1090`。
 - npm 包里的 `dist/index.js` 只是编译产物，不从它反推。
 - **替换机制**：用 ScriptC 原生 source-package 约定（`"scriptc": { "source": true }`
   + `exports` 指向 `.ts`），`@blitzts/port` 检出上游精确版本 tag 后按原打包方式

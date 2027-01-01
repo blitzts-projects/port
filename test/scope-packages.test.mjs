@@ -44,7 +44,7 @@ try {
   assert.equal(hit?.dir, cmState);
   assert.equal(findScopePackage("nonexistent-pkg", { scopeRoots: [scopeRoot] }), null);
 
-  const info = analyzePackage(npmState, { scopeRoots: [scopeRoot] });
+  const info = analyzePackage(npmState, { scopeRoots: [scopeRoot], portAll: true });
   assert.equal(info.needsPort, true);
   assert.equal(info.strategy, "scope", "scope must win over upstream");
   assert.equal(info.scope.name, "@blitzts/cm-state");
@@ -66,8 +66,8 @@ try {
   assert.equal(manifest.exports["."].import, "./dist/index.ts");
 
   // Without scope, upstream strategy takes over (and --no-scope disables lookup).
-  assert.equal(analyzePackage(npmState, { scope: false, scopeRoots: [scopeRoot] }).strategy, "upstream");
-  assert.equal(analyzePackage(npmState, { scopeRoots: [] }).strategy, "upstream");
+  assert.equal(analyzePackage(npmState, { scope: false, scopeRoots: [scopeRoot], portAll: true }).strategy, "upstream");
+  assert.equal(analyzePackage(npmState, { scopeRoots: [], portAll: true }).strategy, "upstream");
 
   // Flat dist/npm style scope root (package.json carries the scoped name).
   const flatRoot = path.join(tmp, "flat-scope");

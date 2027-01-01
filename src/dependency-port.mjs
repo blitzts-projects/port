@@ -87,7 +87,12 @@ export function analyzePackage(pkgDir, opts = {}) {
   else form = "declarations-only";
 
   const minJsLines = opts.minJsLines ?? 0;
-  const needsPort = form !== "source-ts" && jsLines > minJsLines && jsFiles.length > 0;
+  // ScriptC natively compiles published `.js` paired with `.d.ts` declarations
+  // (it uses the declarations for type-checking and compiles the JS itself).
+  // Rewriting such a package to `.ts` only introduces spurious SC0001 implicit-any
+  // errors. Only port JS without declarations, Flow JS, or when explicitly forced.
+  const needsPort = jsFiles.length > 0 && jsLines > minJsLines
+    && (opts.portAll === true || form === "js-only" || form === "flow-js");
   const repo = normalizeRepoUrl(pkg.repository?.url || pkg.repository);
   const sourceOverride = opts.sourceOverrides?.[pkg.name];
   const parsedOverride = sourceOverride ? parseSourceField(sourceOverride, pkg.version || "") : null;
@@ -124,7 +129,9 @@ export function analyzePackage(pkgDir, opts = {}) {
     needsPort,
     strategy,
     reason: !needsPort
-      ? form === "source-ts" ? "already TypeScript" : "no JS implementation"
+      ? form === "source-ts" ? "already TypeScript"
+        : form === "dts-js" ? "JS + .d.ts natively compiled by scriptc"
+          : "no JS implementation"
       : strategy === "scope" ? `published JS (${jsLines} lines), @blitzts scope source available`
         : strategy === "upstream" ? `published JS (${jsLines} lines), upstream TS available`
           : strategy === "shipped-js" ? `published JS (${jsLines} lines), isomorphic JS->TS`

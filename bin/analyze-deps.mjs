@@ -18,6 +18,7 @@
  *   --deep                 Include transitive dependencies
  *   --max <n>              Max packages to analyze (default 60)
  *   --apply                Replace packages in place (default: dry-run report only)
+ *   --port-all             Also rewrite JS + .d.ts packages to TS (normally not needed)
  *   --no-upstream          Use shipped JS+JSDoc instead of upstream TS source
  *   --scope <dir>          Additional @blitzts scope root (repeatable / comma-separated)
  *   --no-scope             Skip @blitzts scope lookup
@@ -32,13 +33,14 @@ import { analyzeAndReplaceDeps } from "../src/dependency-port.mjs";
 function parseArgs(argv) {
   const args = {
     projectRoot: "", srcDir: "", all: false, only: [], deep: false, maxPackages: 60,
-    apply: false, upstream: true, scope: true, scopeRoots: [],
+    apply: false, portAll: false, upstream: true, scope: true, scopeRoots: [],
     sourceOverrides: {}, minJsLines: 0, report: "",
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--all") { args.all = true; continue; }
     if (a === "--apply") { args.apply = true; continue; }
+    if (a === "--port-all") { args.portAll = true; continue; }
     if (a === "--deep") { args.deep = true; continue; }
     if (a === "--no-upstream") { args.upstream = false; continue; }
     if (a === "--no-scope") { args.scope = false; continue; }
@@ -79,6 +81,7 @@ const report = analyzeAndReplaceDeps({
   deep: args.deep,
   maxPackages: args.maxPackages,
   apply: args.apply,
+  portAll: args.portAll,
   upstream: args.upstream,
   scope: args.scope,
   scopeRoots: args.scopeRoots,

@@ -74,13 +74,15 @@ try {
   const analysis = analyzePackage(leaf);
   assert.equal(analysis.form, "dts-js");
   assert.equal(analysis.buildKind, "js-jsdoc");
-  assert.equal(analysis.needsPort, true);
-  assert.equal(analysis.strategy, "shipped-js");
+  // JS + .d.ts is natively compiled by scriptc: no port by default.
+  assert.equal(analysis.needsPort, false);
+  assert.equal(analysis.strategy, "none");
+  assert.equal(analyzePackage(leaf, { portAll: true }).needsPort, true);
   assert.equal(analyzePackage(nativeTs).needsPort, false);
 
   const report = portDependencies({
     nativeDir: path.join(tmp, "native"), realRoot, srcDir,
-    upstream: false, minJsLines: 0,
+    upstream: false, minJsLines: 0, portAll: true,
   });
   assert.equal(report.analyzed.length, 2);
   assert.equal(report.ported.length, 1);
@@ -129,14 +131,14 @@ try {
   fs.cpSync(path.join(realRoot, "leaf-jsdoc"), path.join(realRoot2, "leaf-jsdoc"), { recursive: true });
   fs.cpSync(nativeTs, path.join(realRoot2, "@blitzts", "dom"), { recursive: true });
 
-  const dry = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: false });
+  const dry = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: false, portAll: true });
   assert.equal(dry.replaced.length, 1);
   assert.equal(dry.replaced[0].dryRun, true);
   assert.equal(fs.existsSync(path.join(realRoot2, "leaf-jsdoc", "dist", "index.js")), true, "dry-run must not touch node_modules");
   assert.equal(fs.existsSync(path.join(proj, ".analyze-deps-tmp")), false, "dry-run must not materialize packages");
   assert.equal(fs.existsSync(path.join(proj, ".upstream-cache")), false, "dry-run must not fetch upstream");
 
-  const applied = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: true });
+  const applied = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: true, portAll: true });
   assert.equal(applied.replaced.length, 1);
   assert.ok(applied.backupDir);
   const replacedDir = path.join(realRoot2, "leaf-jsdoc");
