@@ -132,6 +132,8 @@ try {
   assert.equal(dry.replaced.length, 1);
   assert.equal(dry.replaced[0].dryRun, true);
   assert.equal(fs.existsSync(path.join(realRoot2, "leaf-jsdoc", "dist", "index.js")), true, "dry-run must not touch node_modules");
+  assert.equal(fs.existsSync(path.join(proj, ".analyze-deps-tmp")), false, "dry-run must not materialize packages");
+  assert.equal(fs.existsSync(path.join(proj, ".upstream-cache")), false, "dry-run must not fetch upstream");
 
   const applied = analyzeAndReplaceDeps({ projectRoot: proj, upstream: false, apply: true });
   assert.equal(applied.replaced.length, 1);

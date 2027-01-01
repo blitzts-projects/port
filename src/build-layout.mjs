@@ -188,7 +188,9 @@ export function emitIsomorphicTs(upstreamDir, npmPkgDir, dstDir, overrideLayout 
 
   const typesField = npmPkg.types || npmPkg.typings || "";
   const entry = typesField
-    ? "./" + typesField.replace(/\.d\.[cm]?ts$/, ".ts")
+    ? "./" + (/\.d\.[cm]?ts$/.test(typesField)
+      ? typesField.replace(/\.d\.[cm]?ts$/, ".ts")
+      : typesField.replace(/\.(?:[cm]?js)$/, "") + ".ts")
     : `./${path.posix.join(layout.typeDir || layout.outDir || ".", layout.entryStem)}.ts`;
   return {
     layout,

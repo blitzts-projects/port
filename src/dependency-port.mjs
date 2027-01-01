@@ -28,7 +28,12 @@ import {
 const DTS_RE = /\.d\.[cm]?ts$/;
 const TS_RE = /\.(?:ts|tsx|mts|cts)$/;
 
-function walk(dir, out = [], skip = ["node_modules", ".git", ".upstream-cache", ".source-packages"]) {
+const SKIP_DIRS = [
+  "node_modules", ".git", ".upstream-cache", ".source-packages", "test", "tests",
+  "__tests__", "docs", "examples", "fixtures", "coverage", ".github", ".cache",
+];
+
+function walk(dir, out = [], skip = SKIP_DIRS) {
   if (!fs.existsSync(dir)) return out;
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     if (skip.includes(ent.name)) continue;
@@ -44,12 +49,17 @@ function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
 }
 
+/** Sampled line count: bounded IO so analyzing 60+ packages stays fast. */
 function countLines(files) {
-  let n = 0;
-  for (const f of files) {
-    try { n += fs.readFileSync(f, "utf8").split("\n").length; } catch { /* ignore */ }
+  let n = 0, bytes = 0, i = 0;
+  for (; i < files.length && i < 80 && bytes < 3_000_000; i++) {
+    try {
+      const text = fs.readFileSync(files[i], "utf8");
+      bytes += text.length;
+      n += text.split("\n").length;
+    } catch { /* ignore */ }
   }
-  return n;
+  return { lines: n, truncated: i < files.length };
 }
 
 /** Inspect one installed package and classify its ScriptC compilation risk. */
@@ -59,7 +69,7 @@ export function analyzePackage(pkgDir, opts = {}) {
   const jsFiles = all.filter((f) => /\.[cm]?js$/.test(f));
   const dtsFiles = all.filter((f) => DTS_RE.test(f));
   const tsFiles = all.filter((f) => TS_RE.test(f) && !DTS_RE.test(f));
-  const jsLines = countLines(jsFiles);
+  const { lines: jsLines, truncated: jsLinesTruncated } = countLines(jsFiles);
   const layout = detectBuildLayout(pkgDir, pkg);
   const sourceOptIn = readSourceField(pkgDir);
   const entryPoints = [pkg.main, pkg.module, pkg.exports?.["."], pkg.types, pkg.typings]
@@ -102,6 +112,7 @@ export function analyzePackage(pkgDir, opts = {}) {
     dtsFiles: dtsFiles.length,
     tsFiles: tsFiles.length,
     jsLines,
+    jsLinesTruncated,
     deps: Object.keys(pkg.dependencies || {}),
     repo: upstream?.repo || "",
     ref: upstream?.ref || "",
@@ -298,15 +309,22 @@ export function analyzeAndReplaceDeps(opts = {}) {
 
   for (const info of analyzed) {
     if (!info.needsPort) { skipped.push({ pkg: info.name, reason: info.reason }); continue; }
-    const built = buildPortedPackage(info, cacheDir, { outRoot: path.join(projectRoot, ".analyze-deps-tmp") });
-    if (!built) { skipped.push({ pkg: info.name, reason: "no isomorphic TS emitted" }); continue; }
 
     if (opts.apply !== true) {
-      fs.rmSync(built.dir, { recursive: true, force: true });
-      replaced.push({ pkg: info.name, version: info.version, buildKind: built.buildKind,
-        strategy: info.strategy, entry: built.entry, dryRun: true });
+      const npmPkg = readJson(path.join(info.dir, "package.json")) || {};
+      const typesField = npmPkg.types || npmPkg.typings || "";
+      const entry = typesField
+        ? "./" + (/\.d\.[cm]?ts$/.test(typesField)
+          ? typesField.replace(/\.d\.[cm]?ts$/, ".ts")
+          : typesField.replace(/\.(?:[cm]?js)$/, "") + ".ts")
+        : "./index.ts";
+      replaced.push({ pkg: info.name, version: info.version, buildKind: info.buildKind,
+        strategy: info.strategy, entry, dryRun: true });
       continue;
     }
+
+    const built = buildPortedPackage(info, cacheDir, { outRoot: path.join(projectRoot, ".analyze-deps-tmp") });
+    if (!built) { skipped.push({ pkg: info.name, reason: "no isomorphic TS emitted" }); continue; }
 
     // Real store directory (pnpm symlinks resolve into .pnpm/...).
     const storeDir = fs.realpathSync(info.dir);
