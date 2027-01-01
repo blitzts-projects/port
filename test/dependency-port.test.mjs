@@ -45,6 +45,7 @@ try {
     else write(path.join(up, srcSub, "index.ts"), "export const x = 1;\n");
     const detected = detectBuildLayout(up, {});
     assert.equal(detected.kind, kind, `detect ${kind}`);
+    assert.equal(detected.sourceKind, kind === "flow-js" ? "flow" : kind === "js-jsdoc" ? "js" : "ts", `sourceKind ${kind}`);
   }
 
   // --- synthetic real node_modules with one js-jsdoc package + one source-ts package ---

@@ -360,7 +360,9 @@ export function analyzeAndReplaceDeps(opts = {}) {
     backupDir: backupDir ? path.relative(projectRoot, backupDir) : "",
   };
   if (opts.writeReport !== false) {
-    fs.writeFileSync(path.join(projectRoot, "deps-report.json"), JSON.stringify(report, null, 2) + "\n");
+    const reportFile = opts.reportFile ? path.resolve(opts.reportFile) : path.join(projectRoot, "deps-report.json");
+    fs.mkdirSync(path.dirname(reportFile), { recursive: true });
+    fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + "\n");
   }
   return report;
 }

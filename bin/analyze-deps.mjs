@@ -72,6 +72,7 @@ const report = analyzeAndReplaceDeps({
   upstream: args.upstream,
   sourceOverrides: args.sourceOverrides,
   minJsLines: args.minJsLines,
+  reportFile: args.report,
 });
 
 console.log(`analyzed: ${report.analyzed.length}, ${args.apply ? "replaced in place" : "would replace (dry-run)"}: ${report.replaced.length}, already TS / skipped: ${report.skipped.length}`);

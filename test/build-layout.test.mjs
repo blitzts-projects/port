@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { detectBuildLayout, emitIsomorphicTs } from "../src/build-layout.mjs";
+import { detectBuildLayout, emitIsomorphicTs, sourcePackageManifest } from "../src/build-layout.mjs";
 import { parseSourceField, normalizeRepoUrl, readSourceField, normalizeRelativeImports } from "../src/upstream-source.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blitzts-port-layout-"));
@@ -62,6 +62,22 @@ try {
   assert.ok(fs.existsSync(path.join(dst, "dist", "index.d.ts")));
   assert.ok(fs.existsSync(path.join(dst, "dist", "char.ts")));
   assert.match(fs.readFileSync(path.join(dst, "dist", "index.ts"), "utf8"), /from "\.\/char\.ts"/);
+
+  // @marijn/buildtool single-file rename: src/highlight.ts -> dist/index.d.ts
+  const up2 = path.join(tmp, "up-highlight");
+  const npm2 = path.join(tmp, "npm-highlight");
+  const dst2 = path.join(tmp, "out-highlight");
+  fs.mkdirSync(path.join(up2, "src"), { recursive: true });
+  fs.mkdirSync(path.join(npm2, "dist"), { recursive: true });
+  fs.writeFileSync(path.join(up2, "package.json"), JSON.stringify({ name: "@lezer/highlight", scripts: { prepare: "node build.js" } }));
+  fs.writeFileSync(path.join(up2, "src", "highlight.ts"), "export const tags = {};\n");
+  fs.writeFileSync(path.join(npm2, "package.json"), JSON.stringify({ name: "@lezer/highlight", types: "dist/index.d.ts", exports: { ".": "./dist/index.js" } }));
+  fs.writeFileSync(path.join(npm2, "dist", "index.d.ts"), "export declare const tags: Record<string, unknown>;\n");
+  fs.writeFileSync(path.join(npm2, "dist", "index.js"), '"JS";\n');
+  const r2 = emitIsomorphicTs(up2, npm2, dst2);
+  assert.ok(fs.existsSync(path.join(dst2, "dist", "index.ts")), "single-file rename must emit dist/index.ts");
+  assert.match(fs.readFileSync(path.join(dst2, "dist", "index.ts"), "utf8"), /export const tags/);
+  assert.equal(sourcePackageManifest(JSON.parse(fs.readFileSync(path.join(npm2, "package.json"), "utf8")), r2).exports["."], "./dist/index.ts");
   console.log("build layout / source package tests passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

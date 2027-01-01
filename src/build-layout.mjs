@@ -80,7 +80,9 @@ export function detectBuildLayout(upstreamDir, npmPkg = {}) {
   return {
     kind: recipe.kind,
     mapping: recipe.mapped,
-    sourceKind: recipe.source,
+    // A rollup/tsc recipe can build pure JS+JSDoc (e.g. crelt, find-cluster-break).
+    // Only upstream `src/*.ts` means the source is TypeScript.
+    sourceKind: hasSrcTs ? "ts" : hasFlow ? "flow" : "js",
     srcDir,
     outDir,
     entryStem,
@@ -148,10 +150,16 @@ export function emitIsomorphicTs(upstreamDir, npmPkgDir, dstDir, overrideLayout 
     const flat = layout.mapping === "flat-src"
       || (layout.mapping === "bundle" && new Set(dtsRels.map((r) => path.dirname(r))).size <= 1);
     const stemOf = (f) => path.basename(f).replace(/\.tsx?$/, "");
+    // @marijn/buildtool (lezer/*): one src/highlight.ts -> dist/index.d.ts (+ index.d.cts).
+    const dtsStems = new Set(dtsRels.map((r) => r.replace(/\.d\.[cm]?ts$/, "")));
+    const singleRenamed = srcFiles.length === 1 && dtsStems.size === 1
+      && stemOf(srcFiles[0]) !== [...dtsStems][0].split("/").pop();
     for (const file of srcFiles) {
-      const rel = path.posix.join(outBase, flat
-        ? path.basename(file).replace(/\.tsx$/, ".ts")
-        : path.relative(upstreamSrc, file).replace(/\.tsx$/, ".ts"));
+      const rel = singleRenamed
+        ? path.posix.join(outBase, path.basename(dtsRels[0]).replace(/\.d\.[cm]?ts$/, "") + ".ts")
+        : path.posix.join(outBase, flat
+          ? path.basename(file).replace(/\.tsx$/, ".ts")
+          : path.relative(upstreamSrc, file).replace(/\.tsx$/, ".ts"));
       writeTs(fs.readFileSync(file, "utf8"), rel);
     }
     // Anchor: ensure every declared .d.ts has a same-stem .ts sibling.
