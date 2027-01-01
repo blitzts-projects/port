@@ -163,6 +163,11 @@ blitzts-port analyze-deps <project-root> --apply    # 备份原包并就地替�
 blitzts-port analyze-deps <project-root> --all --deep --no-upstream
 blitzts-port analyze-deps <project-root> --scope /path/to/scope --apply   # 优先用 @blitzts scope 源码
 blitzts-port analyze-deps <project-root> --port-all --apply               # 强制把 JS+.d.ts 也转 TS（通常不需要）
+
+# 8. 把 PATCHES 等价补丁同步进 pnpm patch 文件（可复现、不与 pnpm install 冲突）
+blitzts-port sync-patches <project-root>            # 从 npm 原始包重建 patches/*.patch
+blitzts-port sync-patches <project-root> --check    # 只校验漂移，不写文件
+blitzts-port sync-patches <project-root> --only @codemirror/view
 ```
 
 `analyze-deps` 对每个引用包判定形态（`source-ts`/`dts-js`/`js-jsdoc`/`flow-js`/...）
@@ -180,6 +185,14 @@ blitzts-port analyze-deps <project-root> --port-all --apply               # 强�
 
 新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（16+ 补丁全量断言，
 且测试对已就地打补丁的安装包会先逆序还原再验证，防止版本漂移漏检）。
+
+**pnpm patch 与就地替换的关系**：项目若已有 `patchedDependencies`（如 OpenIDEA 的
+9 个功能补丁），不要直接就地改 `node_modules` 再 `pnpm install`——那会冲掉 SC 等价补丁
+或造成 `patch_hash` 失配。正确做法是把 `PATCHES` 同步成 pnpm patch 文件：
+`sync-patches` 从精确版本 npm tarball 出发，先应用已有 pnpm patch，再按序应用
+`PATCHES`（每条唯一匹配断言），重新生成完整 unified diff 并同步 `pnpm-workspace.yaml`。
+只作用于原始 npm tarball 中存在的 `.js`/`.cjs`；针对同构 TS 输出（如
+`@lezer/common/dist/tree.ts`）的补丁仍由 `analyze-deps --apply` 应用。
 
 ## 六、工程踩坑清单（会话与管线）
 

@@ -11,6 +11,7 @@
  *   scan        Chunked, resumable `scriptc coverage` diagnostics scan
  *   upstream    Annotate package.json `source` / vendor upstream TS sources
  *   analyze-deps  One-shot dependency analysis; --apply replaces local node_modules JS with TS source packages
+ *   sync-patches  Regenerate pnpm patch files from PATCHES equivalence rewrites
  *
  * Examples:
  *   blitzts-port staticize --in src/foo.tsx --aliases src=@abs/src
@@ -18,6 +19,7 @@
  *   blitzts-port patch <node-modules-dir>
  *   blitzts-port materialize <native-dir> [real-node-modules]
  *   blitzts-port scan --native <native-dir> --out /tmp/scan --chunk 65
+ *   blitzts-port sync-patches <project-root> [--check]
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -28,7 +30,7 @@ const src = path.join(here, "..", "src");
 
 const [cmd, ...rest] = process.argv.slice(2);
 const usage = () => {
-  console.error("usage: blitzts-port <staticize|stub|patch|materialize|scan|upstream|analyze-deps> [args]");
+  console.error("usage: blitzts-port <staticize|stub|patch|materialize|scan|upstream|analyze-deps|sync-patches> [args]");
   process.exit(2);
 };
 
@@ -40,6 +42,7 @@ const scripts = {
   scan: path.join(src, "scan.mjs"),
   upstream: path.join(here, "upstream.mjs"),
   "analyze-deps": path.join(here, "analyze-deps.mjs"),
+  "sync-patches": path.join(here, "sync-patches.mjs"),
 };
 
 if (!cmd || !scripts[cmd]) usage();

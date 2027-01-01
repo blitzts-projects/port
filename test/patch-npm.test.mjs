@@ -41,12 +41,20 @@ try {
       const file = path.join(dst, p.file);
       const text = fs.readFileSync(file, "utf8");
       if (text.includes(p.replace) && !text.includes(p.find)) {
-        fs.writeFileSync(file, text.replace(p.replace, p.find));
+        fs.writeFileSync(file, text.replace(p.replace, () => p.find));
       }
     }
   }
   const applied = applyPatches(tmp);
   assert.equal(applied, PATCHES.length, "every patch must match exactly once");
+  // `$&` / `$1` in a replacement must be literal, not expanded by String.replace.
+  // Chained patches may consume an earlier patch's `replace` as their own `find`.
+  for (const p of PATCHES) {
+    const text = fs.readFileSync(path.join(tmp, p.pkg, p.file), "utf8");
+    const chain = PATCHES.find((q) => q.pkg === p.pkg && q.file === p.file && q.find === p.replace);
+    assert.ok(text.includes(p.replace) || (chain && text.includes(chain.replace)),
+      `${p.pkg}/${p.file} [${p.why}] replacement not literal`);
+  }
   assert.throws(() => applyPatches(tmp), /expected 1 match/, "patch drift detection must fire");
   console.log(`npm patch table verified: ${applied} patches`);
 } finally {

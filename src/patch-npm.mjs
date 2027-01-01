@@ -126,6 +126,48 @@ export const PATCHES = [
     find: "class ViewState {\n    constructor(view, state) {\n        this.view = view;\n        this.state = state;",
     replace: "class ViewState {\n    constructor(view, state) {\n        this.view = view;\n        this.state = state;\n        /** @type {Viewport[]} */\n        this.viewports = [];",
   },
+  {
+    pkg: "@codemirror/merge",
+    file: "dist/index.js",
+    why: "SC1031: destructuring assignment from a checked-dynamic source",
+    find: "                ({ toA: refA, toB: refB } = chunks[lo - 1]);",
+    replace: "                refA = chunks[lo - 1].toA;\n                refB = chunks[lo - 1].toB;",
+  },
+  {
+    pkg: "@codemirror/merge",
+    file: "dist/index.js",
+    why: "SC1031: destructuring assignment to class instance targets",
+    find: "        ({ deco: this.deco, gutter: this.gutter } = getChunkDeco(view));",
+    replace: "        let chunkDeco = getChunkDeco(view);\n        this.deco = chunkDeco.deco;\n        this.gutter = chunkDeco.gutter;",
+  },
+  {
+    pkg: "@codemirror/merge",
+    file: "dist/index.js",
+    why: "SC1031: nested destructuring assignment in update()",
+    find: "            ({ deco: this.deco, gutter: this.gutter } = getChunkDeco(update.view));",
+    replace: "            let chunkDeco = getChunkDeco(update.view);\n            this.deco = chunkDeco.deco;\n            this.gutter = chunkDeco.gutter;",
+  },
+  {
+    pkg: "@codemirror/search",
+    file: "dist/index.js",
+    why: "SC1090: assignment to a property inside an expression",
+    find: "            let off = this.re.lastIndex = this.matchPos - this.flat.from;",
+    replace: "            let off = this.matchPos - this.flat.from;\n            this.re.lastIndex = off;",
+  },
+  {
+    pkg: "@codemirror/legacy-modes",
+    file: "mode/powershell.js",
+    why: "SC1090: method calls on (RegExp|string) array elements",
+    find: "  for (var i = 0; i < patterns.length; i++) {\n    if (patterns[i] instanceof RegExp) {\n      patterns[i] = patterns[i].source;\n    }\n    else {\n      patterns[i] = patterns[i].replace(/[-\\/\\\\^$*+?.()|[\\]{}]/g, '\\\\$&');\n    }\n  }\n\n",
+    replace: "  var sources = [];\n  for (var i = 0; i < patterns.length; i++) {\n    var pattern = patterns[i];\n    if (pattern instanceof RegExp) {\n      sources.push(pattern.source);\n    }\n    else {\n      sources.push(pattern.replace(/[-\\/\\\\^$*+?.()|[\\]{}]/g, '\\\\$&'));\n    }\n  }\n\n",
+  },
+  {
+    pkg: "@codemirror/legacy-modes",
+    file: "mode/powershell.js",
+    why: "SC1090: .join() on a mixed (RegExp|string) array",
+    find: "  return new RegExp(prefix + '(' + patterns.join('|') + ')' + suffix, 'i');",
+    replace: "  return new RegExp(prefix + '(' + sources.join('|') + ')' + suffix, 'i');",
+  },
 ];
 
 /** Apply every patch to a node_modules view; throws on drift. */
@@ -139,7 +181,8 @@ export function applyPatches(nm) {
     if (count !== 1) {
       throw new Error(`${p.pkg}/${p.file}: expected 1 match for [${p.why}], found ${count}`);
     }
-    fs.writeFileSync(file, src.replace(p.find, p.replace));
+    // Function form avoids `$&` / `$1` replacement-pattern expansion in `replace`.
+    fs.writeFileSync(file, src.replace(p.find, () => p.replace));
     applied++;
   }
   return applied;
