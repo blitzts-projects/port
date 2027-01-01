@@ -38,7 +38,6 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           REGISTRY: ${{ inputs.registry }}
         run: |
-          echo "NPM_TOKEN length: ${#NPM_TOKEN}"
           if [ -z "$NPM_TOKEN" ]; then
             echo "::error::Set the NPM_TOKEN organization or repository secret before publishing"
             exit 1
