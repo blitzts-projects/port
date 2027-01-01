@@ -1,0 +1,64 @@
+name: Publish @blitzts/port
+
+on:
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: 'npm registry URL; empty uses https://registry.npmjs.org/'
+        required: false
+        type: string
+      access:
+        description: 'npm access level'
+        required: false
+        default: 'public'
+        type: string
+      tag:
+        description: 'npm dist-tag'
+        required: false
+        default: 'latest'
+        type: string
+      version:
+        description: 'package version (empty keeps package.json)'
+        required: false
+        default: '0.1.0'
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Configure npm auth
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          REGISTRY: ${{ inputs.registry }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::Set the NPM_TOKEN repository secret before publishing"
+            exit 1
+          fi
+          TARGET="${REGISTRY:-https://registry.npmjs.org/}"
+          HOST="${TARGET#*://}"
+          case "$HOST" in */) ;; *) HOST="$HOST/" ;; esac
+          echo "//${HOST}:_authToken=${NPM_TOKEN}" > ~/.npmrc
+      - name: Verify npm identity
+        env:
+          REGISTRY: ${{ inputs.registry }}
+        run: |
+          if [ -n "$REGISTRY" ]; then npm whoami --registry "$REGISTRY"; else npm whoami; fi
+      - name: Publish @blitzts/port
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          ACCESS: ${{ inputs.access }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          REGISTRY_ARGS=()
+          if [ -n "$REGISTRY" ]; then REGISTRY_ARGS+=(--registry "$REGISTRY"); fi
+          if [ -n "$VERSION" ]; then npm pkg set version="$VERSION"; fi
+          npm publish --access "${ACCESS:-public}" --tag "${TAG:-latest}" "${REGISTRY_ARGS[@]}"
