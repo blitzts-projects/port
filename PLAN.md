@@ -13,6 +13,10 @@
 - 4 个叶子小包（`style-mod`、`crelt`、`w3c-keyname`、`@marijn/find-cluster-break`）：
   **JS + JSDoc / 独立 `.d.ts`** → 需做 JSDoc→TS 提升（量很小，共 ~350 行）。
 - npm 包里的 `dist/index.js` 只是编译产物，不从它反推。
+- **替换机制**：用 ScriptC 原生 source-package 约定（`"scriptc": { "source": true }`
+  + `exports` 指向 `.ts`），`@blitzts/port` 检出上游精确版本 tag 后按原打包方式
+  同构输出 TS（保留 `dist/` 目录结构与原 `.d.ts`，只把 `.js` 换成同名 `.ts`），
+  应用源码和 import 完全不用改写。
 
 ## 1. 移植对象与规模（实测行数 = JS 实现行 + 类型声明行）
 

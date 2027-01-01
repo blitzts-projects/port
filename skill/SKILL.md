@@ -28,6 +28,42 @@ npm 包只带编译产物，源码形态必须查上游仓库的 `package.json` 
 `https://code.haverbeke.berlin/codemirror/<pkg>.git` 可直接拉取。
 npm 包里的 `dist/index.js` 只是 TS 编译产物，从它反推会白白丢掉全部类型信息。
 
+### ScriptC 原生 source-package 机制（关键，不要用 vendor/import 重写）
+
+ScriptC 源码 `packages/compiler/src/project-config.ts` 与
+`frontend/resolve.ts`（`isSourcePackageDir` / `isSourcePackagePath`）、
+官方测试 `tests/harness/source-package.test.ts` 明确支持：
+
+```json
+{
+  "name": "@codemirror/state",
+  "version": "6.7.6",
+  "type": "module",
+  "exports": { ".": "./dist/index.ts" },
+  "scriptc": { "source": true }
+}
+```
+
+`"scriptc": { "source": true }` 标记该包的文件是程序源码（即使装在
+`node_modules` 里）；`exports` 指向 `.ts` 实现。ScriptC 直接把包内 TS
+作为程序源码静态编译，**不需要 vendor 到外部目录，也不需要重写应用 import**。
+实测最小探针：`dist/index.js` 写 `"JS"`、`dist/index.ts` 写 `"TS"`，
+按此布局 `scriptc run` 输出 `TS`。
+
+### 打包方式同构输出（保证结构一致）
+
+上游源码找到后，分析其打包方式，把输出目录结构原样保留，仅把 `.js` 换成
+同名 `.ts`（原 `.d.ts` 保留不动，`dtsRuntimeSibling` 自动配对）：
+
+| 打包方式 | 识别标记 | 同构输出 |
+|---|---|---|
+| `tsc` | `tsconfig.json` `outDir`/`rootDir` 或 scripts 含 `tsc` | `rootDir/**/*.ts` → `outDir/**/*.ts` |
+| `cm-buildhelper` | `cm-buildhelper src/index.ts` | `src/*.ts` → `dist/*.ts`（`dist/index.ts` 配 `dist/index.d.ts`） |
+| `rollup` / `esbuild` / `tsup` | scripts 或配置文件 | 同上，按原 `types` 所在目录 |
+| JS+JSDoc 单文件 | 无 `src/*.ts`，有 `index.js`+`index.d.ts` | 生成同名 `index.ts`（JSDoc 提升） |
+
+版本必须取 npm 安装版本对应的精确 tag（如 `6.7.6`），绝不拉 HEAD。
+
 ## 二、移植流程（五步，每包相同）
 
 1. **取源码**：按上表拉上游 `src/*.ts`（或 JS+JSDoc），记录上游 commit 作为基线。
@@ -89,6 +125,10 @@ blitzts-port patch <node-modules-dir>
 
 # 5. 分片断点续跑扫描（每片 <35s，JSON 逐片落盘，重跑自动 SKIP 缓存）
 blitzts-port scan --native <native-dir> --out /tmp/scan --chunk 65
+
+# 6. 上游源码替换：给包副本打 scriptc.source 标记，检出精确 tag，同构输出 TS
+blitzts-port upstream annotate <node-modules-dir>
+blitzts-port upstream materialize <native-dir> [real-node-modules]
 ```
 
 新补丁加进 `src/patch-npm.mjs` 的 `PATCHES` 表后必须跑 `pnpm test`（17+ 补丁全量断言）。

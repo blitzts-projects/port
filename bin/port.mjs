@@ -9,6 +9,7 @@
  *   patch       Apply drift-checked equivalence patches to a node_modules view
  *   materialize Build a real-JS node_modules view with patches applied
  *   scan        Chunked, resumable `scriptc coverage` diagnostics scan
+ *   upstream    Annotate package.json `source` / vendor upstream TS sources
  *
  * Examples:
  *   blitzts-port staticize --in src/foo.tsx --aliases src=@abs/src
@@ -26,7 +27,7 @@ const src = path.join(here, "..", "src");
 
 const [cmd, ...rest] = process.argv.slice(2);
 const usage = () => {
-  console.error("usage: blitzts-port <staticize|stub|patch|materialize|scan> [args]");
+  console.error("usage: blitzts-port <staticize|stub|patch|materialize|scan|upstream> [args]");
   process.exit(2);
 };
 
@@ -36,6 +37,7 @@ const scripts = {
   patch: path.join(src, "patch-npm.mjs"),
   materialize: path.join(src, "materialize-npm.mjs"),
   scan: path.join(src, "scan.mjs"),
+  upstream: path.join(here, "upstream.mjs"),
 };
 
 if (!cmd || !scripts[cmd]) usage();

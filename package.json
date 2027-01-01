@@ -19,10 +19,12 @@
     "./stub-npm": "./src/stub-npm.mjs",
     "./patch-npm": "./src/patch-npm.mjs",
     "./materialize-npm": "./src/materialize-npm.mjs",
-    "./scan": "./src/scan.mjs"
+    "./scan": "./src/scan.mjs",
+    "./upstream-source": "./src/upstream-source.mjs",
+    "./build-layout": "./src/build-layout.mjs"
   },
   "scripts": {
-    "test": "node test/transform.test.mjs && node test/patch-npm.test.mjs"
+    "test": "node test/transform.test.mjs && node test/patch-npm.test.mjs && node test/build-layout.test.mjs"
   },
   "dependencies": {
     "typescript": "^7.1.2"
