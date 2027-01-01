@@ -11,9 +11,9 @@
  *
  * Naming rule:
  *   @codemirror/<short>         -> @blitzts/codemirror/codemirror-<short>
- *   @lezer/<short>              -> @blitzts/codemirror/lezer-<short>
+ *   @lezer/<short>              -> @blitzts/lezer/<short>
  *   @replit/codemirror-<short>  -> @blitzts/codemirror/codemirror-<short>
- *   @<scope>/<short>            -> @blitzts/<scope>/<scope>-<short>
+ *   @<scope>/<short>            -> @blitzts/<scope>/<short>
  *   <name>                      -> @blitzts/<name>
  * Exact matches come from the scope index (`byUpstream` / `blitzts.upstream`),
  * so a future private package can host modules from any upstream scope.
@@ -22,8 +22,9 @@
  *   1. `--scope <dir>` / `opts.scopeRoots` (explicit; `[]` disables discovery)
  *   2. `BLITZTS_SCOPE_DIR` (path-delimited list)
  *   3. `<projectRoot>/node_modules` -> `@blitzts/<group>`
- *   4. sibling `blitzts-codemirror/dist`, `blitzts-codemirror/packages`,
- *      `blitz-scriptc/dist/npm`, `blitzts-react/dist/npm`
+ *   4. sibling `blitzts-lezer/dist`, `blitzts-codemirror/dist`,
+ *      `blitzts-codemirror/packages`, `blitz-scriptc/dist/npm`,
+ *      `blitzts-react/dist/npm`
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -67,19 +68,26 @@ export function scopeCandidateNames(name) {
   if (name.startsWith("@")) {
     const [scope, short] = name.slice(1).split("/");
     if (!short) return [];
-    // CodeMirror, Lezer and Vim all live inside the @blitzts/codemirror package.
-    if (scope === "codemirror" || scope === "lezer"
-      || (scope === "replit" && short.startsWith("codemirror-"))) {
-      return [`@blitzts/codemirror/${scope === "replit" ? short : `${scope}-${short}`}`];
+    // CodeMirror and Vim live in @blitzts/codemirror; Lezer has its own
+    // private package @blitzts/lezer (subdirectory = upstream short name).
+    if (scope === "codemirror") return [`@blitzts/codemirror/codemirror-${short}`];
+    if (scope === "replit" && short.startsWith("codemirror-")) {
+      return [`@blitzts/codemirror/${short}`];
     }
-    return [`@blitzts/${scope}/${scope}-${short}`];
+    if (scope === "lezer") return [`@blitzts/lezer/${short}`];
+    return [`@blitzts/${scope}/${short}`];
   }
   return [`@blitzts/${name}`];
 }
 
 /** Derive an upstream npm name from a subdirectory name under a scope group. */
-export function upstreamNameForSubdir(sub, metaUpstream = "") {
+export function upstreamNameForSubdir(sub, metaUpstream = "", groupName = "") {
   if (metaUpstream) return metaUpstream;
+  if (groupName === "@blitzts/lezer") return `@lezer/${sub}`;
+  if (groupName === "@blitzts/codemirror") {
+    if (sub.startsWith("codemirror-")) return `@codemirror/${sub.slice("codemirror-".length)}`;
+    return "";
+  }
   const m = sub.match(/^(codemirror|lezer)-(.+)$/);
   if (m) return `@${m[1]}/${m[2]}`;
   return "";
@@ -98,6 +106,7 @@ export function defaultScopeRoots(projectRoot = process.cwd()) {
   let cur = path.resolve(projectRoot);
   for (let i = 0; i < 4; i++) {
     for (const sub of [
+      "blitzts-lezer/dist",
       "blitzts-codemirror/dist",
       "blitzts-codemirror/packages",
       "blitz-scriptc/dist/npm",
@@ -164,7 +173,7 @@ function discoverModules(groupDir, pkg, subUpstream) {
       mods.push({
         sub: ent.name,
         dir,
-        upstream: upstreamNameForSubdir(ent.name, explicit || subUpstream.get(ent.name)),
+        upstream: upstreamNameForSubdir(ent.name, explicit || subUpstream.get(ent.name), pkg.name),
       });
     }
   }

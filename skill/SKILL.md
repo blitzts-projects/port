@@ -27,14 +27,14 @@ description: >
 |---|---|
 | `react` / `react-dom` | `@blitzts/react` / `@blitzts/react-dom` |
 | `@codemirror/state` | `@blitzts/codemirror/codemirror-state` |
-| `@lezer/common` | `@blitzts/codemirror/lezer-common` |
+| `@lezer/common` | `@blitzts/lezer/common` |
 | `@replit/codemirror-vim` | `@blitzts/codemirror/codemirror-vim` |
 | DOM 全局与类型垫片 | `@blitzts/dom`（`globals.ts` / `dom.ts`） |
 
 `analyze-deps` 与 `upstream materialize` 均内置 scope-first 解析：
 对引用的包先查 `@blitzts/<私有包>/<子目录>` 源码，未命中才尝试上游 git 源码；
 查找顺序为 `--scope <dir>` → `BLITZTS_SCOPE_DIR` → `<root>/node_modules/@blitzts/*` →
-同级 `blitzts-codemirror/dist`、`blitzts-codemirror/packages`、
+同级 `blitzts-lezer/dist`、`blitzts-codemirror/dist`、`blitzts-codemirror/packages`、
 `blitz-scriptc/dist/npm`、`blitzts-react/dist/npm`；
 命中时 `strategy=scope` / `buildKind=scope-ts`，跳过上游 git 克隆。
 移植产物落到 `@blitzts/*` scope 后，后续 `analyze-deps` 自动复用，形成闭环。

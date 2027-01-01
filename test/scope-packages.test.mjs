@@ -21,7 +21,7 @@ try {
   assert.deepEqual(scopeCandidateNames("@codemirror/state"), [
     "@blitzts/codemirror/codemirror-state",
   ]);
-  assert.deepEqual(scopeCandidateNames("@lezer/common"), ["@blitzts/codemirror/lezer-common"]);
+  assert.deepEqual(scopeCandidateNames("@lezer/common"), ["@blitzts/lezer/common"]);
   assert.deepEqual(scopeCandidateNames("@replit/codemirror-vim"), [
     "@blitzts/codemirror/codemirror-vim",
   ]);
@@ -45,7 +45,13 @@ try {
   const cmState = path.join(groupDir, "packages", "codemirror-state");
   write(path.join(cmState, "dist", "index.ts"), 'export const state = "from-scope";\n');
   write(path.join(cmState, "dist", "extra.ts"), "export const extra = 1;\n");
-  write(path.join(groupDir, "packages", "lezer-common", "index.ts"), "export const common = 1;\n");
+  json(path.join(scopeRoot, "@blitzts", "lezer", "package.json"), {
+    name: "@blitzts/lezer", version: "0.1.0", type: "module",
+    exports: { "./common": "./packages/common/index.ts" },
+    scriptc: { source: true },
+  });
+  write(path.join(scopeRoot, "@blitzts", "lezer", "packages", "common", "index.ts"),
+    "export const common = 1;\n");
 
   const npmState = path.join(tmp, "npm", "@codemirror", "state");
   json(path.join(npmState, "package.json"), {
@@ -63,7 +69,7 @@ try {
   assert.equal(hit?.sub, "codemirror-state");
   assert.equal(hit?.dir, cmState);
   assert.equal(findScopePackage("@lezer/common", { scopeRoots: [scopeRoot] })?.name,
-    "@blitzts/codemirror/lezer-common");
+    "@blitzts/lezer/common");
   assert.equal(findScopePackage("nonexistent-pkg", { scopeRoots: [scopeRoot] }), null);
 
   // A scope hit ports even JS + .d.ts packages (form=dts-js) before upstream.
