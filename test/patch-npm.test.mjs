@@ -24,28 +24,12 @@ function resolveReal(pkg) {
   throw new Error(`missing real package: ${pkg}`);
 }
 
-// analyze-deps --apply may have replaced shipped JS with TS in place; the
-// original JS is preserved in .node-modules-backup/<timestamp>/ and is what
-// the historical patch table checks for drift.
-function sourceFor(pkg) {
-  const needed = PATCHES.filter((p) => p.pkg === pkg);
-  const candidates = [];
-  const backupBase = "/workspace/openidea/.node-modules-backup";
-  if (fs.existsSync(backupBase)) {
-    const stamps = fs.readdirSync(backupBase).filter((d) => fs.statSync(path.join(backupBase, d)).isDirectory()).sort().reverse();
-    for (const stamp of stamps) candidates.push(path.join(backupBase, stamp, pkg));
-  }
-  candidates.push(resolveReal(pkg));
-  for (const dir of candidates) {
-    if (needed.every((p) => fs.existsSync(path.join(dir, p.file)))) return dir;
-  }
-  return resolveReal(pkg);
-}
-
+// Always check the currently installed packages, never .node-modules-backup:
+// falling back to an older backup hides real version drift in the patch table.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blitz-npm-patch-"));
 try {
   for (const pkg of [...new Set(PATCHES.map((p) => p.pkg))]) {
-    const src = fs.realpathSync(sourceFor(pkg));
+    const src = fs.realpathSync(resolveReal(pkg));
     const dst = path.join(tmp, pkg);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.cpSync(src, dst, { recursive: true, dereference: false });

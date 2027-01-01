@@ -78,18 +78,11 @@ export const PATCHES = [
     replace: "            else if (Object.hasOwnProperty(combine, key))",
   },
   {
-    pkg: "style-mod",
-    file: "src/style-mod.js",
-    why: "SC1090: constructor returning a non-instance object",
-    find: "    let set = root[SET], nonce = options && options.nonce\n    if (!set) set = new StyleSet(root, nonce)\n    else if (nonce) set.setNonce(nonce)",
-    replace: "    let set = root[SET], nonce = options && options.nonce\n    if (!set) {\n      let doc = root.ownerDocument || root, win = doc.defaultView\n      if (!root.head && root.adoptedStyleSheets && win.CSSStyleSheet) set = adoptedSet.get(doc)\n      if (set) root[SET] = set\n      else set = new StyleSet(root, nonce)\n    }\n    else if (nonce) set.setNonce(nonce)",
-  },
-  {
-    pkg: "style-mod",
-    file: "src/style-mod.js",
-    why: "SC1090: constructor returning a non-instance object",
-    find: "      let adopted = adoptedSet.get(doc)\n      if (adopted) return root[SET] = adopted\n      this.sheet = new win.CSSStyleSheet",
-    replace: "      this.sheet = new win.CSSStyleSheet",
+    pkg: "@lezer/common",
+    file: "dist/tree.ts",
+    why: "SC1016: break tree.ts <-> parse.ts cycle; Parser is only used as a type in tree.ts",
+    find: 'import {Parser} from "./parse.ts"',
+    replace: 'import type {Parser} from "./parse.ts"',
   },
   {
     pkg: "@codemirror/state",
